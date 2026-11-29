@@ -827,6 +827,9 @@ class ImportLiveVehiclesCommand(BaseCommand):
             if (
                 vehicle_identity not in self.journeys_ids
                 or journey_identity != self.journeys_ids[vehicle_identity]
+                # e.g. since a restart, seen but not handled (position not newer)
+                or self.journeys_ids_ids.get(vehicle_identity, (None,))[0]
+                != journey_identity
             ):
                 changed_journey_items.append(item)
                 changed_journey_identities.append(vehicle_identity)

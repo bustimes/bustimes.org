@@ -2362,6 +2362,47 @@ class BusOpenDataVehicleLocationsTest(TestCase):
         self.assertEqual(vehicle.vehiclejourney_set.count(), 2)
         self.assertEqual(vehicle.latest_journey.code, "1021")
 
+    def test_restart_position_not_newer(self):
+        # after a restart, the first item isn't newer than the location in Redis,
+        # so isn't handled - the next item mustn't be treated as the same journey
+        vehicle = Vehicle.objects.create(code="4351", reg="YX67UXV")
+
+        def item(when, latitude):
+            return {
+                "RecordedAtTime": when,
+                "MonitoredVehicleJourney": {
+                    "LineRef": "85",
+                    "OperatorRef": "AKSS",
+                    "FramedVehicleJourneyRef": {
+                        "DataFrameRef": "2026-11-06",
+                        "DatedVehicleJourneyRef": "1021",
+                    },
+                    "OriginAimedDepartureTime": "2026-11-06T09:07:00Z",
+                    "VehicleLocation": {"Longitude": "0.52", "Latitude": latitude},
+                    "VehicleRef": "4351",
+                },
+            }
+
+        def cycle(command, when, latitude):
+            command.source.datetime = datetime.fromisoformat(when)
+            items = [item(when, latitude)]
+            (changed, changed_journey, ci, cj, _) = command.get_changed_items(items)
+            command.handle_items(changed_journey, cj)
+            command.handle_items(changed, ci)
+            return changed_journey
+
+        with patch_redis_client():
+            command = import_bod_avl.Command()
+            command.source = self.source
+            cycle(command, "2026-11-06T09:09:00+00:00", "51.27")
+
+            command = import_bod_avl.Command()  # restarted
+            command.source = self.source
+            cycle(command, "2026-11-06T09:09:00+00:00", "51.27")
+            self.assertTrue(cycle(command, "2026-11-06T09:10:00+00:00", "51.28"))
+
+        self.assertEqual(vehicle.vehiclejourney_set.count(), 1)
+
     def test_two_buses_ticketer_first_item(self):
         # (akss-4351) two buses reporting as the same vehicle - so latest_journey is
         # often the other bus's journey - and the first item of a journey has no
