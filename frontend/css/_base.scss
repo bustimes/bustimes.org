@@ -1241,22 +1241,12 @@ input:not(:checked) + label {
     top: 56px;
 }
 
-.no-stops {
-    bottom: 248px;
-}
-
 .map-sidebar {
     position: absolute;
     top: 55%;
     left: 0;
     right: 0;
     padding: 1em 1em 100px;
-}
-
-.no-stops + .map-sidebar {
-    top: auto;
-    bottom: 0;
-    height: 132px;
 }
 
 .map-sidebar:only-child {

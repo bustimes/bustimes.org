@@ -289,6 +289,9 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
             end = timezone.localtime(datetime.fromisoformat(end))
             end = timedelta(hours=end.hour, minutes=end.minute)
 
+        if not (start or end or origin.latlong or dest.latlong):
+            return
+
         trip = Trip(start=start, end=end, operator=instance.vehicle.operator)
         trip.stops = [
             StopTime(stop=origin, departure=start, timing_point=True),

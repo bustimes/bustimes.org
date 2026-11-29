@@ -478,10 +478,6 @@ function JourneySidebar(props: {
     );
   }
 
-  if (!journey.trip_id) {
-    className += " no-stops";
-  }
-
   if (props.journeyId !== journey.id?.toString()) {
     className += " loading";
   }
