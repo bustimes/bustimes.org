@@ -73,17 +73,28 @@ class Command(BaseCommand):
             polylines[uuid].extend(x, y, time)
 
         append_pipe = async_redis_client.pipeline()
-        appending = False
+        appended = []
 
         for uuid, wrapper in polylines.items():
             if wrapper.pending:
                 append_pipe.append(uuid, wrapper.pending)
                 append_pipe.expire(uuid, EXPIRY)
                 wrapper.pending = ""
-                appending = True
+                appended.append((uuid, wrapper))
 
-        if appending:
-            await append_pipe.execute()
+        if appended:
+            results = await append_pipe.execute()
+            # key was deleted (or evicted) since we cached it -
+            # appending to an empty key would leave just a fragment of deltas
+            if lost := {
+                uuid: wrapper.polyline
+                for (uuid, wrapper), length in zip(appended, results[::2])
+                if length != len(wrapper.polyline)
+            }:
+                set_pipe = async_redis_client.pipeline()
+                for uuid, polyline in lost.items():
+                    set_pipe.set(uuid, polyline, ex=EXPIRY)
+                await set_pipe.execute()
 
     async def run(self):
         channel_layer = get_channel_layer()
