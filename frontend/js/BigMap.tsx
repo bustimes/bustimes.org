@@ -1074,9 +1074,6 @@ export default function BigMap(
   const journeyVehicleId = journey?.vehicle?.id;
 
   const streamPath = useMemo(() => {
-    if (!window.STREAM) {
-      return;
-    }
     switch (props.mode) {
       case MapMode.Operator:
         if (operator) {

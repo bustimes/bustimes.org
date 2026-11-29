@@ -27,7 +27,7 @@ urlpatterns = [
     path("vehicles", views.vehicles),
     path("vehicles.json", views.vehicles_json),
     re_path(
-        r"^stream/(?P<kind>service|operator|vehicle)s/(?P<ids>[A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)$",
+        r"^stream/(?P<kind>service|operator|vehicle)s/(?P<ids>[-a-zA-Z0-9_]+(?:,[-a-zA-Z0-9_]+)*)$",
         views.vehicles_stream,
     ),
     path("vehicles/debug", views.debug),

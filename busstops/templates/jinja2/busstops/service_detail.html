@@ -159,7 +159,6 @@
         SERVICE_ID = {{ object.id }};
         EXTENT = [{{ object.geometry.extent|join(",") }}];
         LIVERIES_CSS_URL  = "/liveries.{{ liveries_css_version() }}.css";
-        STREAM = true;
     {% if related %}
         SERVICES = [
             {"id": {{ object.id }}, "line_names": {{ object.line_names|tojson }}},
