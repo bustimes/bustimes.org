@@ -55,7 +55,9 @@ const hash = new Hash();
 
 function updateHash(map: MapGL) {
   hash._map = map;
-  hash._updateHashUnthrottled();
+  if (window.location.hash !== hash.getHashString()) {
+    hash._updateHashUnthrottled();
+  }
 }
 
 const initialViewStateElement = document.getElementById("initialViewState");
