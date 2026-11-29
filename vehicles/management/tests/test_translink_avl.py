@@ -75,12 +75,12 @@ class TranslinkAVLTest(TestCase):
             time_machine.travel("2025-09-27T05:43:00+00:00", tick=False),
         ):
             with self.assertNumQueries(107), self.assertRaises(StopLoop):
-                call_command("import_translink_avl", "--immediate")
+                call_command("import_translink_avl")
 
             cassette.rewind()
 
             with self.assertNumQueries(4), self.assertRaises(StopLoop):
-                call_command("import_translink_avl", "--immediate")
+                call_command("import_translink_avl")
 
         self.assertEqual(VehicleJourney.objects.count(), 8)
 

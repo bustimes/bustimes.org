@@ -14,7 +14,8 @@ from .import_gtfsr_ie import Command as GTFSRCommand
 class Command(GTFSRCommand):
     source_name = "Ember"
     vehicle_code_scheme = "Ember"
-    wait = 17
+    wait = 15
+    feed_interval = 20  # feed regenerated every ~10 seconds
 
     def do_source(self):
         self.tzinfo = ZoneInfo("Europe/London")

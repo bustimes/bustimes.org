@@ -24,6 +24,7 @@ servers:
         GRANIAN_BACKPRESSURE: 32
         EMAIL_HOST: email-smtp.eu-west-1.amazonaws.com
         ALLOWED_HOSTS: bustimes.org
+        USER_AGENT: bustimes.org
       secret:
         - SECRET_KEY
         - DATABASE_URL

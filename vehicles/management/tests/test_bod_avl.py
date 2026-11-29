@@ -177,6 +177,7 @@ class BusOpenDataVehicleLocationsTest(TestCase):
         # each cycle is a new object, so a 304 means the redirect still points
         # at the archive we already have - don't download it again
         command = import_bod_avl.Command()
+        command.offset = 0.5
         command.source = self.source
         command.source.datetime = datetime(2020, 5, 1, tzinfo=UTC)
         command.last_modified = datetime(2020, 5, 1, tzinfo=UTC)
@@ -256,6 +257,7 @@ class BusOpenDataVehicleLocationsTest(TestCase):
     @time_machine.travel("2020-05-01T00:00:03+00:00", tick=False)
     def test_wait(self):
         command = import_bod_avl.Command()
+        command.offset = 0.5
         command.source = self.source
         command.source.datetime = datetime(2020, 5, 1, tzinfo=UTC)
 

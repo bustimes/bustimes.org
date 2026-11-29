@@ -143,7 +143,7 @@ def handle_status(item: dict, source: DataSource):
 
 def tfl_disruptions():
     session = requests.Session()
-    session.headers.update({"User-Agent": "bustimes.org"})
+    session.headers.update({"User-Agent": settings.USER_AGENT})
 
     source = DataSource.objects.get_or_create(name="TfL")[0]
 

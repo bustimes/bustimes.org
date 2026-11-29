@@ -153,7 +153,7 @@ class TflDepartures(RemoteDepartures):
         return f"https://api.tfl.gov.uk/StopPoint/{self.stop.pk}/arrivals"
 
     def get_request_headers(self):
-        return {"User-Agent": "bustimes.org"}
+        return {"User-Agent": settings.USER_AGENT}
 
     def get_row(self, item):
         row = {

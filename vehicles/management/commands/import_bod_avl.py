@@ -194,16 +194,13 @@ class Command(ImportLiveVehiclesCommand):
 
     @staticmethod
     def add_arguments(parser):
-        parser.add_argument("--immediate", action="store_true")
         parser.add_argument(
             "--shards", type=int, default=0, help="fetch, and send items to workers"
         )
         parser.add_argument("--shard", type=int, help="handle items for one shard")
         parser.add_argument("--siri", action="store_true", help="handle SIRI posts")
 
-    def handle(
-        self, immediate=False, shards=0, shard=None, siri=False, *args, **options
-    ):
+    def handle(self, shards=0, shard=None, siri=False, *args, **options):
         if siri:
             asyncio.run(self.run_siri_worker())
         elif shard is not None:
@@ -212,7 +209,7 @@ class Command(ImportLiveVehiclesCommand):
             asyncio.run(self.run_worker(shard))
         else:
             self.shards = shards
-            super().handle(immediate, *args, **options)
+            super().handle(*args, **options)
 
     @staticmethod
     def get_shard(key, shards):
@@ -884,7 +881,7 @@ class Command(ImportLiveVehiclesCommand):
         return location
 
     def get_items(self):
-        headers = {}
+        headers = {"User-Agent": settings.USER_AGENT}
         if self.last_modified:
             headers["if-modified-since"] = http_date(self.last_modified.timestamp())
 
@@ -896,7 +893,9 @@ class Command(ImportLiveVehiclesCommand):
             if not fallback_url:
                 raise
             logger.warning("bulk archive timed out, trying fallback_url")
-            response = self.session.get(fallback_url, timeout=10)
+            response = self.session.get(
+                fallback_url, headers={"User-Agent": settings.USER_AGENT}, timeout=10
+            )
         self.fetched_at = timezone.now()
 
         for hop in response.history:
@@ -1119,7 +1118,7 @@ class Command(ImportLiveVehiclesCommand):
         # - aim for just after the next run
         if self.last_modified:
             since = (timezone.now() - self.last_modified).total_seconds()
-            wait = (10.5 - since) % 10
+            wait = (10 + self.offset - since) % 10
             if wait > 5 and since > 10:
                 wait = 0
             logger.info(

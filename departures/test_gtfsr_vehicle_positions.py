@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import fakeredis
+import time_machine
 import vcr
 from django.test import TestCase, override_settings
 from google.transit import gtfs_realtime_pb2
@@ -70,10 +71,13 @@ class GTFSRTTest(TestCase):
                 },
             ),
             vcr.use_cassette("fixtures/vcr/nta_ie_vehicle_positions.yaml"),
+            # 2 seconds after the feed timestamp
+            time_machine.travel("2024-06-06T03:04:41Z", tick=False),
         ):
             c = Command()
             c.do_source()
-            c.update()
+            c.offset = 2
+            self.assertEqual(c.update(), 72)
 
         self.assertEqual(VehicleJourney.objects.count(), 51)
         self.assertEqual(self.service.vehiclejourney_set.count(), 5)

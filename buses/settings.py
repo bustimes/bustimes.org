@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import dj_database_url
+import requests
 from django.utils.csp import CSP
 from redis.asyncio.retry import Retry
 from redis.backoff import ExponentialWithJitterBackoff
@@ -442,6 +443,8 @@ TFL = {  # London
 }
 
 NTA_API_KEY = os.environ.get("NTA_API_KEY")  # Ireland
+
+USER_AGENT = os.environ.get("USER_AGENT") or requests.utils.default_user_agent()
 ALLOW_VEHICLE_NOTES_OPERATORS = (
     "NATX",  # National Express
     "SCLK",  # Scottish Citylink

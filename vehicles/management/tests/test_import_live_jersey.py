@@ -61,7 +61,7 @@ class JerseyImportTest(TestCase):
             patch_redis_client(redis_client),
             patch(
                 "vehicles.management.import_live_vehicles.sleep",
-                side_effect=[None, None, StopLoop],
+                side_effect=[None, StopLoop],
             ),
             self.assertRaises(StopLoop),
             patch(

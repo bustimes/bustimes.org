@@ -1,4 +1,5 @@
 import requests
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from ...models import Vehicle, VehicleType
@@ -8,7 +9,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         response = requests.get(
             "https://www.zditm.szczecin.pl/api/v1/vehicles",
-            headers={"User-Agent": "bustimes.org"},
+            headers={"User-Agent": settings.USER_AGENT},
             timeout=10,
         )
         response.raise_for_status()

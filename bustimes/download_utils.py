@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 
 import requests
+from django.conf import settings
 from django.utils.http import http_date, parse_http_date
 
 
@@ -23,7 +24,7 @@ def download(path, url, session=None):
 
 
 def download_if_modified(path, source, session=None):
-    headers = {"User-Agent": "bustimes.org"}
+    headers = {"User-Agent": settings.USER_AGENT}
     if source.last_modified:
         headers["if-modified-since"] = http_date(source.last_modified.timestamp())
     if source.etag:

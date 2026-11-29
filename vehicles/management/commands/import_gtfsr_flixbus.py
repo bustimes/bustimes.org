@@ -142,7 +142,7 @@ class Command(GTFSRCommand):
         if not self.interval:
             return self.wait
 
-        wait = self.interval - age.total_seconds()
+        wait = self.interval + self.offset - age.total_seconds()
         return min(max(wait, 10), self.wait)
 
     @staticmethod

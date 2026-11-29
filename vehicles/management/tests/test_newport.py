@@ -39,7 +39,7 @@ class GuernseyTest(TestCase):
                 self.assertNumQueries(28),
                 self.assertRaises(vcr.errors.CannotOverwriteExistingCassetteException),
             ):
-                call_command("newport", "--immediate")
+                call_command("newport")
 
             cassette.rewind()
 
@@ -47,6 +47,6 @@ class GuernseyTest(TestCase):
                 self.assertNumQueries(2),
                 self.assertRaises(vcr.errors.CannotOverwriteExistingCassetteException),
             ):
-                call_command("newport", "--immediate")
+                call_command("newport")
 
         self.assertEqual(VehicleJourney.objects.count(), 3)

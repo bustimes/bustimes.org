@@ -171,6 +171,7 @@ class GTFSTest(TestCase):
             str(stop.latlong), "SRID=4326;POINT (-6.23334551683733 53.3203488508422)"
         )
 
+    @override_settings(USER_AGENT="bustimes.org")
     def test_download_if_modified(self):
         path = Path("poop.txt")
         url = "https://bustimes.org/favicon.ico"
