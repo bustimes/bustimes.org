@@ -1235,6 +1235,7 @@ input:not(:checked) + label {
 
 .has-sidebar {
     bottom: calc((100% - 56px) * .45);
+    bottom: calc(100% - 56px - (100svh - 56px) * .55);
 
     position: fixed;
     z-index: 1;
@@ -1244,6 +1245,7 @@ input:not(:checked) + label {
 .map-sidebar {
     position: absolute;
     top: 55%;
+    top: calc((100svh - 56px) * .55);
     left: 0;
     right: 0;
     padding: 1em 1em 100px;
@@ -1260,6 +1262,7 @@ input:not(:checked) + label {
 
 html:has(.map-sidebar) {
     scroll-padding: calc(56px + (100% - 56px) * .55) 0 100px;
+    scroll-padding: calc(56px + (100svh - 56px) * .55) 0 100px;
 }
 
 .trip-timetable {
