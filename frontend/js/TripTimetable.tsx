@@ -303,7 +303,7 @@ const TripTimetable = React.memo(function TripTimetable({
       progressRowRef.current.scrollIntoView({ block: "center" });
     } else if (scrolledToTop.current !== trip) {
       scrolledToTop.current = trip;
-      tableRef.current?.closest(".map-sidebar")?.scrollTo(0, 0);
+      window.scrollTo(0, 0);
     }
   }, [trip, progressKnown]);
 
