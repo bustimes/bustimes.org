@@ -918,10 +918,7 @@ class Command(ImportLiveVehiclesCommand):
         if response.headers["content-type"] == "application/zip":
             # e.g. sirivm_2026-11-23_112238.zip
             logger.info("archive %s", response.url.split("?")[0].rsplit("/", 1)[-1])
-            with (
-                sentry_sdk.start_span(name="unzip"),
-                zipfile.ZipFile(io.BytesIO(response.content)) as archive,
-            ):
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                 namelist = archive.namelist()
                 assert len(namelist) == 1
                 with archive.open(namelist[0]) as open_file:
@@ -929,8 +926,7 @@ class Command(ImportLiveVehiclesCommand):
         else:
             data = response.content
 
-        with sentry_sdk.start_span(name="parse XML"):
-            root = etree.fromstring(data)
+        root = etree.fromstring(data)
 
         ns = _SIRI_NS
         service_delivery = root.find(f"{{{ns}}}ServiceDelivery")
@@ -1020,132 +1016,119 @@ class Command(ImportLiveVehiclesCommand):
         return item["RecordedAtTime"]
 
     def update(self):
-        with sentry_sdk.start_transaction(name="bod_avl_update"):
-            now = timezone.now()
-            # refined by get_items, once we know when the data actually arrived
-            self.fetched_at = now
+        now = timezone.now()
+        # refined by get_items, once we know when the data actually arrived
+        self.fetched_at = now
 
-            queries = QueryCounter()
+        queries = QueryCounter()
 
-            with (
-                connection.execute_wrapper(queries),
-                sentry_sdk.start_span(name="get changed items"),
-            ):
-                fetch_started = monotonic()
-                try:
-                    (
-                        changed_items,
-                        changed_journey_items,
-                        changed_item_identities,
-                        changed_journey_identities,
-                        total_items,
-                    ) = self.get_changed_items()
-                except requests.exceptions.RequestException as e:
-                    logger.exception("error getting changed items")
-                    append_status(
-                        "bod_avl_status",
-                        Status(now, None, None, None, None, None, error=repr(e)),
-                    )
-                    self.session.close()
-                    self.session = requests.Session()
-                    self.errors += 1
-                    return min(2**self.errors, 30)
-                self.errors = 0
-
-            if self.not_modified:
-                # nothing new published yet, and the 304 cost us nothing,
-                # so try again in a second rather than waiting out the cycle
-                since = (timezone.now() - self.last_modified).total_seconds()
-                if since < 20:
-                    return 1
-                return 10 - (since % 10) + 1
-
-            if not total_items:
-                # error page or old data
-                return 10
-
-            age = int((self.fetched_at - self.source.datetime).total_seconds())
-            if age > 0:
-                logger.info(
-                    f"{total_items=}	{len(changed_items)=}	{len(changed_journey_items)=}"
+        with connection.execute_wrapper(queries):
+            fetch_started = monotonic()
+            try:
+                (
+                    changed_items,
+                    changed_journey_items,
+                    changed_item_identities,
+                    changed_journey_identities,
+                    total_items,
+                ) = self.get_changed_items()
+            except requests.exceptions.RequestException as e:
+                logger.exception("error getting changed items")
+                append_status(
+                    "bod_avl_status",
+                    Status(now, None, None, None, None, None, error=repr(e)),
                 )
+                self.session.close()
+                self.session = requests.Session()
+                self.errors += 1
+                return min(2**self.errors, 30)
+            self.errors = 0
 
-            fetch_took = monotonic() - fetch_started
-            fetch_queries = queries.count
+        if self.not_modified:
+            # nothing new published yet, and the 304 cost us nothing,
+            # so try again in a second rather than waiting out the cycle
+            since = (timezone.now() - self.last_modified).total_seconds()
+            if since < 20:
+                return 1
+            return 10 - (since % 10) + 1
 
-            handling_started = timezone.now()
+        if not total_items:
+            # error page or old data
+            return 10
 
-            with (
-                connection.execute_wrapper(queries),
-                sentry_sdk.start_span(name="handle quick items") as span,
-            ):
-                span.set_data("count", len(changed_items))
-                self.handle_items(changed_items, changed_item_identities)
-            quick_took = monotonic() - fetch_started - fetch_took
-            quick_queries = queries.count - fetch_queries
-
-            with (
-                cache_routes() as routes_cache,
-                connection.execute_wrapper(queries),
-                sentry_sdk.start_span(name="handle changed journey items") as span,
-            ):
-                span.set_data("count", len(changed_journey_items))
-                self.handle_items(changed_journey_items, changed_journey_identities)
-            if self.pending:
-                self.wait_for_workers()
-            journey_took = monotonic() - fetch_started - fetch_took - quick_took
-            journey_queries = queries.count - fetch_queries - quick_queries
-
-            time_taken = (timezone.now() - handling_started).total_seconds()
-
-            # does the cost scale with total_items or with changed items?
+        age = int((self.fetched_at - self.source.datetime).total_seconds())
+        if age > 0:
             logger.info(
-                f"{fetch_took=:.1f} {quick_took=:.1f} {journey_took=:.1f}	"
-                f"{fetch_queries=} {quick_queries=} {journey_queries=}	"
-                f"routes_cached={routes_cache.hits}/"
-                f"{routes_cache.hits + routes_cache.misses}	"
-                f"{dict(queries.tables.most_common(6))}"
+                f"{total_items=}	{len(changed_items)=}	{len(changed_journey_items)=}"
             )
 
-            status = Status(
-                self.fetched_at,
-                self.source.datetime,
-                self.fetched_at - self.source.datetime,
-                total_items,
-                len(changed_items) + len(changed_journey_items),
-                time_taken,
-                self.last_modified,
+        fetch_took = monotonic() - fetch_started
+        fetch_queries = queries.count
+
+        handling_started = timezone.now()
+
+        with connection.execute_wrapper(queries):
+            self.handle_items(changed_items, changed_item_identities)
+        quick_took = monotonic() - fetch_started - fetch_took
+        quick_queries = queries.count - fetch_queries
+
+        with cache_routes() as routes_cache, connection.execute_wrapper(queries):
+            self.handle_items(changed_journey_items, changed_journey_identities)
+        if self.pending:
+            self.wait_for_workers()
+        journey_took = monotonic() - fetch_started - fetch_took - quick_took
+        journey_queries = queries.count - fetch_queries - quick_queries
+
+        time_taken = (timezone.now() - handling_started).total_seconds()
+
+        # does the cost scale with total_items or with changed items?
+        logger.info(
+            f"{fetch_took=:.1f} {quick_took=:.1f} {journey_took=:.1f}	"
+            f"{fetch_queries=} {quick_queries=} {journey_queries=}	"
+            f"routes_cached={routes_cache.hits}/"
+            f"{routes_cache.hits + routes_cache.misses}	"
+            f"{dict(queries.tables.most_common(6))}"
+        )
+
+        status = Status(
+            self.fetched_at,
+            self.source.datetime,
+            self.fetched_at - self.source.datetime,
+            total_items,
+            len(changed_items) + len(changed_journey_items),
+            time_taken,
+            self.last_modified,
+        )
+        append_status("bod_avl_status", status)
+
+        attributes = {"source": self.source_name}
+
+        sentry_sdk.metrics.count(
+            "vehicle_locations", status.changed_items, attributes=attributes
+        )
+
+        # how stale the data was when we got it - the number that matters
+        sentry_sdk.metrics.gauge(
+            "avl_age",
+            status.age.total_seconds(),
+            unit="second",
+            attributes=attributes,
+        )
+
+        # BODS `create_siri_zip` runs every 10 seconds
+        # - aim for just after the next run
+        if self.last_modified:
+            since = (timezone.now() - self.last_modified).total_seconds()
+            wait = (10.5 - since) % 10
+            if wait > 5 and since > 10:
+                wait = 0
+            logger.info(
+                f"last-modified={self.last_modified:%H:%M:%S}	"
+                f"ResponseTimestamp={self.source.datetime:%H:%M:%S}	"
+                f"age={status.age.total_seconds():.1f}	"
+                f"{since=:.1f} {wait=:.1f}\n	"
             )
-            append_status("bod_avl_status", status)
+        else:
+            wait = 11 - (timezone.now() - now).total_seconds()
 
-            attributes = {"source": self.source_name}
-
-            sentry_sdk.metrics.count(
-                "vehicle_locations", status.changed_items, attributes=attributes
-            )
-
-            # how stale the data was when we got it - the number that matters
-            sentry_sdk.metrics.gauge(
-                "avl_age",
-                status.age.total_seconds(),
-                unit="second",
-                attributes=attributes,
-            )
-
-            # BODS `create_siri_zip` runs every 10 seconds
-            # - aim for just after the next run
-            if self.last_modified:
-                since = (timezone.now() - self.last_modified).total_seconds()
-                wait = (10.5 - since) % 10
-                if wait > 5 and since > 10:
-                    wait = 0
-                logger.info(
-                    f"last-modified={self.last_modified:%H:%M:%S}	"
-                    f"ResponseTimestamp={self.source.datetime:%H:%M:%S}	"
-                    f"age={status.age.total_seconds():.1f}	"
-                    f"{since=:.1f} {wait=:.1f}\n	"
-                )
-            else:
-                wait = 11 - (timezone.now() - now).total_seconds()
-
-            return max(0, wait)
+        return max(0, wait)

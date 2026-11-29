@@ -375,7 +375,8 @@ def traces_sampler(context):
             return 1
         url = environ["PATH_INFO"]
     except KeyError:
-        return 0.01
+        # not e.g. a Redis call outside any span, which would be a trace on its own
+        return 0.01 if "asgi_scope" in context else 0
     if url == "/version" or url.startswith(
         ("/vehicles.json", "/stops.json", "/static/", "/journeys/")
     ):
@@ -385,16 +386,6 @@ def traces_sampler(context):
     if url.startswith("/vehicles"):
         return 0.00001
     return 0.00003
-
-
-def before_send_transaction(event, hint):
-    # the AVL importer makes thousands of queries per update - too many spans
-    # to send, and we only want the top-level timings anyway
-    if event.get("transaction") == "bod_avl_update":
-        event["spans"] = [
-            span for span in event.get("spans", ()) if span.get("op") != "db"
-        ]
-    return event
 
 
 if not TEST:  # pragma: nocover
@@ -415,11 +406,11 @@ if not TEST:  # pragma: nocover
             ignore_errors=[KeyboardInterrupt, RuntimeError],
             release=os.environ.get("COMMIT_HASH")
             or os.environ.get("KAMAL_CONTAINER_NAME"),
-            traces_sampler=traces_sampler,
-            before_send_transaction=before_send_transaction,
-            # don't truncate before the interesting spans are recorded
-            _experiments={"max_spans": 10000},
-            send_default_pii=False,
+            # no tracing for management commands (including huey)
+            traces_sampler=None
+            if sys.argv[0].endswith("manage.py")
+            else traces_sampler,
+            data_collection={"user_info": False, "database_query_data": False},
         )
         ignore_logger("django.security.DisallowedHost")
 

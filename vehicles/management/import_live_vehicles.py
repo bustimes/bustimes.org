@@ -695,19 +695,18 @@ class ImportLiveVehiclesCommand(BaseCommand):
                 to_fetch.append(vehicle_identity)
 
         if to_fetch:
-            with sentry_sdk.start_span(name="get vehicle codes"):
-                vehicle_codes = (
-                    VehicleCode.objects.filter(
-                        code__in=to_fetch, scheme=self.vehicle_code_scheme
-                    )
-                    .select_related("vehicle__latest_journey__trip")
-                    .defer("vehicle__latest_journey_data", "vehicle__data")
+            vehicle_codes = (
+                VehicleCode.objects.filter(
+                    code__in=to_fetch, scheme=self.vehicle_code_scheme
                 )
-                fetched_ids = set()
-                for code in vehicle_codes:
-                    vehicles_by_identity[code.code] = code.vehicle
-                    self.vehicle_cache[code.code] = (code.vehicle, now)
-                    fetched_ids.add(code.vehicle_id)
+                .select_related("vehicle__latest_journey__trip")
+                .defer("vehicle__latest_journey_data", "vehicle__data")
+            )
+            fetched_ids = set()
+            for code in vehicle_codes:
+                vehicles_by_identity[code.code] = code.vehicle
+                self.vehicle_cache[code.code] = (code.vehicle, now)
+                fetched_ids.add(code.vehicle_id)
             vehicle_locations |= self.get_latest_locations(
                 fetched_ids - vehicle_locations.keys()
             )
@@ -852,39 +851,34 @@ class ImportLiveVehiclesCommand(BaseCommand):
         )
 
     def update(self) -> int:
-        with sentry_sdk.start_transaction(name=f"{self.source.name} update"):
-            now = timezone.localtime()
-            self.source.datetime = now
-            self.max_datetime = None
+        now = timezone.localtime()
+        self.source.datetime = now
+        self.max_datetime = None
 
-            wait = self.wait
+        wait = self.wait
 
-            with sentry_sdk.start_span(name="get changed items"):
-                try:
-                    (
-                        changed_items,
-                        changed_journey_items,
-                        changed_item_identities,
-                        changed_journey_identities,
-                        total_items,
-                    ) = self.get_changed_items()
-                except requests.exceptions.RequestException as e:
-                    logger.exception("error getting changed items")
-                    if self.source_name:
-                        append_status(
-                            self.status_key,
-                            Status(now, None, None, None, None, None, error=repr(e)),
-                        )
-                    return self.wait
+        try:
+            (
+                changed_items,
+                changed_journey_items,
+                changed_item_identities,
+                changed_journey_identities,
+                total_items,
+            ) = self.get_changed_items()
+        except requests.exceptions.RequestException as e:
+            logger.exception("error getting changed items")
+            if self.source_name:
+                append_status(
+                    self.status_key,
+                    Status(now, None, None, None, None, None, error=repr(e)),
+                )
+            return self.wait
 
-            handling_started = timezone.now()
+        handling_started = timezone.now()
 
-            with sentry_sdk.start_span(name="handle quick items") as span:
-                span.set_data("count", len(changed_items))
-                self.handle_items(changed_items, changed_item_identities)
-            with sentry_sdk.start_span(name="handle changed journey items") as span:
-                span.set_data("count", len(changed_journey_items))
-                self.handle_items(changed_journey_items, changed_journey_identities)
+        self.handle_items(changed_items, changed_item_identities)
+
+        self.handle_items(changed_journey_items, changed_journey_identities)
 
         if not total_items:
             # perhaps it's night time?
