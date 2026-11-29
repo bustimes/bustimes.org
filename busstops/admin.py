@@ -355,9 +355,14 @@ class ServiceAdmin(M2MThroughMixin, GISModelAdmin):
         FromServiceLinkInline,
         ToServiceLinkInline,
     )
-    readonly_fields = ("search_vector", "modified_at")
-    list_editable = ("colour", "line_brand")
-    list_select_related = ("colour",)
+    readonly_fields = (
+        "description",
+        "line_name",
+        "line_brand",
+        "search_vector",
+        "modified_at",
+    )
+    list_editable = list_select_related = ("colour",)
     actions = ("current_false", "public_use_true", "merge", "unmerge")
 
     def lookup_allowed(self, lookup, value, request):
@@ -375,6 +380,12 @@ class ServiceAdmin(M2MThroughMixin, GISModelAdmin):
             case "current":
                 kwargs["help_text"] = "untick to (effectively) delete, tick to undelete"
         return super().formfield_for_dbfield(db_field, request, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        fields = super().get_fields(request, obj)
+        return sorted(
+            fields, key=lambda name: self.model._meta.get_field(name).creation_counter
+        )
 
     @admin.display(ordering="routes")
     def routes(self, obj):
