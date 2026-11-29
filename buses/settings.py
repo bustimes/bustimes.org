@@ -240,6 +240,11 @@ STATIC_URL = "/static/"
 STATIC_ROOT = os.environ.get("STATIC_ROOT", BASE_DIR / "staticfiles")
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+DATA_DIR = os.environ.get("DATA_DIR")
+if DATA_DIR:
+    DATA_DIR = Path(DATA_DIR)
+else:
+    DATA_DIR = BASE_DIR / "data"
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.InMemoryStorage",
@@ -267,7 +272,7 @@ STORAGES = {
     else {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
         "OPTIONS": {
-            "location": BASE_DIR / "archive",
+            "location": DATA_DIR,
         },
     }
     if DEBUG or "AWS_ACCESS_KEY_ID" not in os.environ
@@ -447,11 +452,6 @@ ALLOW_VEHICLE_NOTES_OPERATORS = (
 
 NEW_VEHICLE_WEBHOOK_URL = os.environ.get("NEW_VEHICLE_WEBHOOK_URL")
 
-DATA_DIR = os.environ.get("DATA_DIR")
-if DATA_DIR:
-    DATA_DIR = Path(DATA_DIR)
-else:
-    DATA_DIR = BASE_DIR / "data"
 TNDS_DIR = DATA_DIR / "TNDS"
 
 AVL_ARCHIVE_DIR = DATA_DIR / "avl"
