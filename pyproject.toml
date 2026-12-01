@@ -79,6 +79,7 @@ dev = [
 
 [tool.uv]
 package = false
+exclude-dependencies = ["pyogrio", "rtree"]
 environments = ["sys_platform == 'linux' and platform_python_implementation == 'CPython'", "sys_platform == 'darwin' and platform_python_implementation == 'CPython'"]
 
 [tool.uv.sources]
