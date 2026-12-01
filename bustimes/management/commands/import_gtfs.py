@@ -190,16 +190,26 @@ class Command(BaseCommand):
             .values_list("ticket_machine_code", "id")
         )
 
+        _, first_stop_times, last_stop_times = get_first_and_last_stop_times(
+            feed.stop_times
+        )
+
         trips = {}
 
         # line as in line in a spreadsheet, not as in the Elizabeth Line
         for line in feed.trips.itertuples():
             route = self.routes[line.route_id]
+            headsign = get_str(line, "trip_headsign", default=None)
+            if headsign == "Drop Off" and line.trip_id in first_stop_times.index:
+                # the last stop_headsign - use the first one (e.g. "Dublin") instead
+                headsign = get_str(
+                    first_stop_times.loc[line.trip_id], "stop_headsign", default=None
+                )
             trip = Trip(
                 route=route,
                 calendar=calendars[line.service_id],
                 inbound=line.direction_id == 1,
-                headsign=get_str(line, "trip_headsign", default=None),
+                headsign=headsign,
                 ticket_machine_code=line.trip_id,
                 block=get_str(line, "block_id", default=None),
                 vehicle_journey_code=get_str(line, "trip_short_name", default=None),
@@ -208,10 +218,6 @@ class Command(BaseCommand):
             if line.trip_id in existing_trip_ids:
                 trip.id = existing_trip_ids[line.trip_id]
             trips[line.trip_id] = trip
-
-        _, first_stop_times, last_stop_times = get_first_and_last_stop_times(
-            feed.stop_times
-        )
 
         for trip_id in set_trip_times(trips, first_stop_times, last_stop_times, stops):
             logger.warning(f"trip {trip_id} has no stop times")

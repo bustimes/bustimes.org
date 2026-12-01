@@ -115,6 +115,11 @@ class GTFSTest(TestCase):
         self.assertEqual(str(timetable.groupings[1].rows[-1].times), "[18:25]")
         self.assertEqual(len(timetable.groupings[0].rows), 18)
         self.assertEqual(len(timetable.groupings[1].rows), 14)
+        # trip_headsign "Drop Off" replaced with the first stop_headsign
+        self.assertEqual(
+            Trip.objects.get(ticket_machine_code="2.Mo-Fr.20-165-y11-1.2.I").headsign,
+            "Ailesbury Road",
+        )
 
         self.assertContains(
             response,
