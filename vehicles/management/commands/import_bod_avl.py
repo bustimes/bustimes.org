@@ -887,12 +887,18 @@ class Command(ImportLiveVehiclesCommand):
 
         try:
             response = self.session.get(self.source.url, headers=headers, timeout=5)
-        except requests.Timeout:
+        except requests.Timeout as e:
             # the bulk_archive redirect sometimes hangs for 30s
             fallback_url = (self.source.settings or {}).get("fallback_url")
             if not fallback_url:
                 raise
-            logger.warning("bulk archive timed out, trying fallback_url")
+            # no response to log, but say which hop hung (could be the redirect
+            # or the archive it redirects to)
+            logger.warning(
+                "bulk archive timed out (%r) at %s, trying fallback_url",
+                e,
+                e.request.url if e.request else self.source.url,
+            )
             response = self.session.get(
                 fallback_url, headers={"User-Agent": settings.USER_AGENT}, timeout=10
             )
