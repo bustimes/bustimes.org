@@ -71,12 +71,6 @@ pre {
     white-space: pre-wrap;
 }
 
-header,
-main,
-footer {
-    display: block;
-}
-
 main {
     margin: 0 auto;
     padding: 0 16px;
@@ -436,10 +430,6 @@ select {
     font: inherit;
     padding: .25em 1.5em .25em .25em;
     max-width: 100%;
-
-    &::-ms-expand {
-        display: none;
-    }
 }
 
 .dark-mode {
@@ -780,13 +770,14 @@ table {
 
 #hugemap .map-link {
     background: var(--brand-color);
-    position: absolute;
-    top: -3.5em;
+    position: fixed;
+    top: 0;
     right: 0;
     padding: 1em;
     padding-left: .5em;
     text-decoration: none;
     color: var(--header-text-color);
+    z-index: 1;
 
     &:hover {
         background-color: var(--brand-color-darker);
@@ -809,7 +800,6 @@ table {
 
     box-shadow: var(--background-color) 0 -100px;
 
-    // height: auto;
     z-index: 1;
 }
 
@@ -1243,36 +1233,22 @@ input:not(:checked) + label {
     }
 }
 
-// .operator-map,
-.journey-map {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    bottom: 0;
-}
-
 .has-sidebar {
-    bottom: 45%;
-}
+    bottom: calc((100% - 56px) * .45);
+    bottom: calc(100% - 56px - (100svh - 56px) * .55);
 
-.no-stops {
-    bottom: 248px;
+    position: fixed;
+    z-index: 1;
+    top: 56px;
 }
 
 .map-sidebar {
     position: absolute;
     top: 55%;
-    bottom: 0;
+    top: calc((100svh - 56px) * .55);
     left: 0;
     right: 0;
-    overflow: auto;
     padding: 1em 1em 100px;
-}
-
-.no-stops + .map-sidebar {
-    top: auto;
-    height: 132px;
 }
 
 .map-sidebar:only-child {
@@ -1284,9 +1260,12 @@ input:not(:checked) + label {
     margin: 1em 0;
 }
 
-.trip-timetable {
-    scroll-padding-bottom: 100px;
+html:has(.map-sidebar) {
+    scroll-padding: calc(56px + (100% - 56px) * .55) 0 100px;
+    scroll-padding: calc(56px + (100svh - 56px) * .55) 0 100px;
+}
 
+.trip-timetable {
     .breadcrumb {
         border: 0;
         margin: -1em -1em 1em;
@@ -1621,12 +1600,6 @@ nav {
     white-space: nowrap;
 }
 
-.debug {
-    iframe {
-        background: hotpink;
-    }
-}
-
 .ad-wrapper {
     text-align: center;
     margin: 1em 0 10px;
@@ -1669,8 +1642,11 @@ nav {
     margin-bottom: 1.5em;
 }
 
-.no-scroll {
-    overflow: hidden;
+.no-scroll header {
+    position: fixed;
+    left: 0;
+    right: 0;
+    z-index: 1;
 }
 
 body.has-overlay {
@@ -1769,11 +1745,7 @@ footer {
         clear: both;
         margin: 0;
         overflow: hidden;
-        padding: 1em .625em;
         white-space: nowrap;
-    }
-
-    ul {
         font-size: .75em;
         padding: 1em;
 

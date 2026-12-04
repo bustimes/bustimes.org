@@ -14,7 +14,6 @@ let hasCss = false;
 declare global {
   interface Window {
     LIVERIES_CSS_URL: string;
-    STREAM?: boolean;
     SERVICES?: {
       id: number;
       line_names: string[];
@@ -229,14 +228,12 @@ export default function ServiceMap({ serviceId, buttonText }: ServiceMapProps) {
         streaming = false;
       } else {
         loadVehicles();
-        if (window.STREAM) {
-          connect();
-        }
+        connect();
       }
     };
 
     if (isOpen) {
-      if (window.STREAM && selectedServices.size) {
+      if (selectedServices.size) {
         connect();
       }
       window.addEventListener("visibilitychange", handleVisibilityChange);

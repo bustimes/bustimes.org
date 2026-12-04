@@ -18,12 +18,24 @@ if (process.env.NODE_ENV === "production") {
       "this._resizeCallback is not a function",
       "Analytics would be confused",
       "Blocked a restricted frame",
+      "frameElement",
+      "Root node not attached to document yet",
+      // extensions
+      "xbrowser is not defined",
       // GPU/browser
       "WebGL2 is required to display this map",
       "Could not compile fragment shader",
       "Program failed to link",
       "reading the Blob argument to createImageBitmap",
       "AJAXError: Failed to fetch",
+      "NetworkError when attempting to fetch resource",
+      /^Failed to fetch$/,
+      "The operation was aborted",
+      "Content-Length header of network response exceeds response Body",
+      "Worker failed to load",
+      "replaceChildren is not a function",
+      "bindBufferBase is not a function",
+      "is not a valid argument count for any overload",
     ],
     integrations: [
       Sentry.globalHandlersIntegration({

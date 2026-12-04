@@ -46,7 +46,6 @@ header .search label {
 
 .has-sidebar,
 .map-sidebar {
-    position: absolute;
     margin: 0;
     height: auto;
 }
@@ -61,13 +60,8 @@ header .search label {
     top: 0;
     width: 40%;
     box-sizing: border-box;
-    // padding-top: 1em;
-    // padding-left: 1em;
-    // padding-right: 1em;
-    overflow: auto;
 }
 
-.journey-map + .map-sidebar {
-    padding-top: 3em;
-    top: 0;
+html:has(.map-sidebar) {
+    scroll-padding-top: 56px;
 }

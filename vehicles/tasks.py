@@ -26,6 +26,7 @@ from .models import (
     VehicleJourney,
     VehicleLocationHistory,
 )
+from .time_aware_polyline import decode_time_aware_polyline
 from .utils import archive_avl_data, redis_client
 
 
@@ -324,6 +325,43 @@ def compress_avl_archive():
             file_path.unlink()
 
 
+UNARCHIVED_JOURNEYS = "unarchived_journeys"
+ARCHIVE_FIELDS = ("id", "vehicle_id", "date", "uuid", "vehicle__latest_journey")
+
+
+def archive_journeys(journeys):
+    """journeys: [(id, vehicle id, date, uuid, vehicle's latest journey id)]"""
+    keys = [uuid.bytes for _, _, _, uuid, _ in journeys]
+    polylines = redis_client.mget(keys)
+    cutoff = (timezone.now() - timedelta(days=1)).timestamp()
+    rows = defaultdict(dict)
+    active = []
+    done = []
+    for (journey_id, vehicle_id, date, uuid, latest_journey_id), polyline in zip(
+        journeys, polylines
+    ):
+        if polyline:
+            polyline = polyline.decode()
+            rows[vehicle_id, date][str(journey_id)] = polyline
+            # might still be being appended to - keep it in Redis
+            if (
+                journey_id == latest_journey_id
+                and decode_time_aware_polyline(polyline)[-1][2] > cutoff
+            ):
+                active.append(journey_id)
+                continue
+        done.append((journey_id, uuid.bytes))
+    if rows:
+        VehicleLocationHistory.merge(rows)
+    pipe = redis_client.pipeline()
+    if active:
+        pipe.sadd(UNARCHIVED_JOURNEYS, *active)
+    if done:
+        pipe.unlink(*(key for _, key in done))
+        pipe.srem(UNARCHIVED_JOURNEYS, *(journey_id for journey_id, _ in done))
+    pipe.execute()
+
+
 def archive_journey_locations(date):
     """move a day's journey polylines from Redis to the database"""
     if not redis_client:
@@ -331,20 +369,28 @@ def archive_journey_locations(date):
     journeys = VehicleJourney.objects.filter(date=date, vehicle__isnull=False)
     vehicle_ids = journeys.order_by("vehicle_id").values_list("vehicle_id", flat=True)
     for chunk in batched(vehicle_ids.distinct(), 100):
-        chunk_journeys = list(
-            journeys.filter(vehicle__in=chunk).values_list("id", "vehicle_id", "uuid")
+        archive_journeys(
+            list(journeys.filter(vehicle__in=chunk).values_list(*ARCHIVE_FIELDS))
         )
-        keys = [uuid.bytes for _, _, uuid in chunk_journeys]
-        polylines = redis_client.mget(keys)
-        rows = defaultdict(dict)
-        for (journey_id, vehicle_id, _), polyline in zip(chunk_journeys, polylines):
-            if polyline:
-                rows[vehicle_id, date][str(journey_id)] = polyline.decode()
-        if rows:
-            VehicleLocationHistory.merge(rows)
-        redis_client.unlink(*keys)
+
+
+def archive_unarchived_journey_locations():
+    """journeys that were still active when their day was archived"""
+    if not redis_client:
+        return
+    journey_ids = [
+        int(journey_id) for journey_id in redis_client.smembers(UNARCHIVED_JOURNEYS)
+    ]
+    for chunk in batched(journey_ids, 1000):
+        journeys = VehicleJourney.objects.filter(id__in=chunk, vehicle__isnull=False)
+        journeys = list(journeys.values_list(*ARCHIVE_FIELDS))
+        if gone := set(chunk) - {journey_id for journey_id, *_ in journeys}:
+            redis_client.srem(UNARCHIVED_JOURNEYS, *gone)
+        if journeys:
+            archive_journeys(journeys)
 
 
 @db_periodic_task(crontab(minute=30, hour=3))
 def archive_old_journey_locations():
+    archive_unarchived_journey_locations()
     archive_journey_locations(timezone.localdate() - timedelta(days=2))

@@ -32,6 +32,7 @@ class Command(ImportLiveVehiclesCommand):
     trip_id_field = "ticket_machine_code"
     trip_select_related = ("route__service",)
     stop_id_prefix = ""  # to match how the GTFS stops were imported
+    feed_interval = 72  # feed regenerated every 9 seconds
 
     def do_source(self):
         self.tzinfo = ZoneInfo("Europe/Dublin")

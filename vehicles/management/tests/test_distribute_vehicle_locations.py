@@ -98,3 +98,17 @@ class DistributeVehicleLocationsTest(SimpleTestCase):
             decode_time_aware_polyline(polyline),
             [[1.001, 51.001, 1010], [1.002, 51.002, 1020]],
         )
+
+    async def test_key_deleted_while_cached(self):
+        uuid = str(uuid4())
+
+        await self.command.handle_items([(uuid, 1000, 1.0, 51.0)])
+        await self.redis.delete(uuid)
+        await self.command.handle_items([(uuid, 1010, 1.001, 51.001)])
+
+        polyline = (await self.redis.get(uuid)).decode()
+        self.assertEqual(
+            decode_time_aware_polyline(polyline),
+            [[1.0, 51.0, 1000], [1.001, 51.001, 1010]],
+        )
+        self.assertEqual(await self.redis.ttl(uuid), 3 * 24 * 60 * 60)

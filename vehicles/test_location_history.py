@@ -100,6 +100,52 @@ class VehicleLocationHistoryTest(TestCase):
             )
         self.assertContains(response, f"/map#journey={self.journeys[0].id}")
 
+    def test_archive_keeps_active_journey(self):
+        self.vehicle.latest_journey = self.journeys[1]
+        self.vehicle.save(update_fields=["latest_journey"])
+
+        redis = fakeredis.FakeStrictRedis()
+        old = encode_time_aware_polyline([[1.0, 51.0, 1762164000]])
+        # last point at 06:00 today
+        active = encode_time_aware_polyline([[1.0, 51.0, 1793858400]])
+        redis.set(self.journeys[0].get_redis_key(), old)
+        redis.set(self.journeys[1].get_redis_key(), active)
+        # recent, but no longer the vehicle's latest journey
+        redis.set(self.journeys[2].get_redis_key(), active)
+
+        with patch("vehicles.tasks.redis_client", redis):
+            archive_old_journey_locations()
+
+        # both archived, but the active one is kept in Redis
+        self.assertEqual(
+            set(redis.keys()),
+            {self.journeys[1].get_redis_key(), b"unarchived_journeys"},
+        )
+        history = VehicleLocationHistory.objects.get()
+        self.assertEqual(
+            history.polylines,
+            {
+                str(self.journeys[0].id): old,
+                str(self.journeys[1].id): active,
+                str(self.journeys[2].id): active,
+            },
+        )
+
+        # the journey carried on, then stopped
+        extended = encode_time_aware_polyline(
+            [[1.0, 51.0, 1793858400], [1.1, 51.1, 1793862000]]
+        )
+        redis.set(self.journeys[1].get_redis_key(), extended)
+        with (
+            time_machine.travel("2026-11-07T03:30:00Z", tick=False),
+            patch("vehicles.tasks.redis_client", redis),
+        ):
+            archive_old_journey_locations()
+
+        self.assertEqual(redis.keys(), [])
+        history.refresh_from_db()
+        self.assertEqual(history.polylines[str(self.journeys[1].id)], extended)
+
     def test_merge_vehicles(self):
         other = Vehicle.objects.create(code="2", slug="test-2")
         VehicleLocationHistory.objects.create(

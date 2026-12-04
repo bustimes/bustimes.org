@@ -10,6 +10,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 import requests
+from django.conf import settings
 from django.utils import timezone
 from msgspec.json import decode, encode
 
@@ -89,7 +90,7 @@ def refresh():
         response = requests.get(
             URL,
             params={"ReturnList": ",".join(FIELDS)},
-            headers={"User-Agent": "bustimes.org"},
+            headers={"User-Agent": settings.USER_AGENT},
             timeout=30,
         )
         response.raise_for_status()

@@ -115,6 +115,11 @@ class GTFSTest(TestCase):
         self.assertEqual(str(timetable.groupings[1].rows[-1].times), "[18:25]")
         self.assertEqual(len(timetable.groupings[0].rows), 18)
         self.assertEqual(len(timetable.groupings[1].rows), 14)
+        # trip_headsign "Drop Off" replaced with the first stop_headsign
+        self.assertEqual(
+            Trip.objects.get(ticket_machine_code="2.Mo-Fr.20-165-y11-1.2.I").headsign,
+            "Ailesbury Road",
+        )
 
         self.assertContains(
             response,
@@ -171,6 +176,7 @@ class GTFSTest(TestCase):
             str(stop.latlong), "SRID=4326;POINT (-6.23334551683733 53.3203488508422)"
         )
 
+    @override_settings(USER_AGENT="bustimes.org")
     def test_download_if_modified(self):
         path = Path("poop.txt")
         url = "https://bustimes.org/favicon.ico"

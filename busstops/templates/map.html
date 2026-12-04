@@ -35,10 +35,6 @@
     </div>
 {% endblock content %}
 
-{% block foot %}
-    <script>STREAM = true;</script>
-{% endblock foot %}
-
 {% block footer %}
     {{ initial_view_state|json_script:"initialViewState" }}
     <script src="{% static 'dist/js/app.js' %}"></script>

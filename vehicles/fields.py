@@ -15,6 +15,8 @@ def validate_css(value):
         raise ValidationError("Must contain equal numbers of ( and )")
     if "{" in value or "}" in value:
         raise ValidationError("Must not contain { or }")
+    if "<" in value:
+        raise ValidationError("Must not contain <")
 
 
 class ColourField(CharField):

@@ -55,7 +55,9 @@ const hash = new Hash();
 
 function updateHash(map: MapGL) {
   hash._map = map;
-  hash._updateHashUnthrottled();
+  if (window.location.hash !== hash.getHashString()) {
+    hash._updateHashUnthrottled();
+  }
 }
 
 const initialViewStateElement = document.getElementById("initialViewState");
@@ -476,10 +478,6 @@ function JourneySidebar(props: {
         </a>
       </li>
     );
-  }
-
-  if (!journey.trip_id) {
-    className += " no-stops";
   }
 
   if (props.journeyId !== journey.id?.toString()) {
@@ -1076,9 +1074,6 @@ export default function BigMap(
   const journeyVehicleId = journey?.vehicle?.id;
 
   const streamPath = useMemo(() => {
-    if (!window.STREAM) {
-      return;
-    }
     switch (props.mode) {
       case MapMode.Operator:
         if (operator) {

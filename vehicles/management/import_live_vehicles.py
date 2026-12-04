@@ -1,4 +1,6 @@
 import logging
+import os
+import random
 from collections import defaultdict, namedtuple
 from datetime import datetime, timedelta
 from time import monotonic, sleep
@@ -14,9 +16,9 @@ from django.db import IntegrityError
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Now
 from django.utils import timezone
+from msgspec import DecodeError
 from msgspec.json import decode, encode
 from redis.exceptions import ConnectionError
-from tenacity import before_sleep_log, retry, wait_exponential
 
 from busstops.models import DataSource
 from bustimes.models import Route, Trip
@@ -109,16 +111,13 @@ VEHICLE_CACHE_SECONDS = 300
 class ImportLiveVehiclesCommand(BaseCommand):
     url = ""
     vehicles = Vehicle.objects.select_related("latest_journey__trip")
-    wait = 66
+    wait = 66  # minimum gap between fetches
+    feed_interval = None  # aim this long after the feed's own timestamp
     tzinfo = None
 
     @property
     def status_key(self):
         return f"{self.source_name.replace(' ', '_')}_status"
-
-    @staticmethod
-    def add_arguments(parser):
-        parser.add_argument("--immediate", action="store_true")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -140,6 +139,8 @@ class ImportLiveVehiclesCommand(BaseCommand):
         self.max_datetime = None  # newest item timestamp in the current update
         self.watched_groups = set()
         self.watched_groups_checked_at = None
+        # so that instances aiming at the same feed timestamp don't all fetch at once
+        self.offset = random.uniform(1, 3)
 
     @staticmethod
     def get_datetime():
@@ -149,10 +150,6 @@ class ImportLiveVehiclesCommand(BaseCommand):
         """for journeys without a Trip - something with .date, .stop_times and .pairs"""
         return
 
-    @retry(
-        wait=wait_exponential(multiplier=1, min=4, max=10),
-        before_sleep=before_sleep_log(logger, logging.ERROR),
-    )
     def get_items(self):
         response = self.session.get(self.url, timeout=20)
         response.raise_for_status()
@@ -695,19 +692,18 @@ class ImportLiveVehiclesCommand(BaseCommand):
                 to_fetch.append(vehicle_identity)
 
         if to_fetch:
-            with sentry_sdk.start_span(name="get vehicle codes"):
-                vehicle_codes = (
-                    VehicleCode.objects.filter(
-                        code__in=to_fetch, scheme=self.vehicle_code_scheme
-                    )
-                    .select_related("vehicle__latest_journey__trip")
-                    .defer("vehicle__latest_journey_data", "vehicle__data")
+            vehicle_codes = (
+                VehicleCode.objects.filter(
+                    code__in=to_fetch, scheme=self.vehicle_code_scheme
                 )
-                fetched_ids = set()
-                for code in vehicle_codes:
-                    vehicles_by_identity[code.code] = code.vehicle
-                    self.vehicle_cache[code.code] = (code.vehicle, now)
-                    fetched_ids.add(code.vehicle_id)
+                .select_related("vehicle__latest_journey__trip")
+                .defer("vehicle__latest_journey_data", "vehicle__data")
+            )
+            fetched_ids = set()
+            for code in vehicle_codes:
+                vehicles_by_identity[code.code] = code.vehicle
+                self.vehicle_cache[code.code] = (code.vehicle, now)
+                fetched_ids.add(code.vehicle_id)
             vehicle_locations |= self.get_latest_locations(
                 fetched_ids - vehicle_locations.keys()
             )
@@ -831,6 +827,9 @@ class ImportLiveVehiclesCommand(BaseCommand):
             if (
                 vehicle_identity not in self.journeys_ids
                 or journey_identity != self.journeys_ids[vehicle_identity]
+                # e.g. since a restart, seen but not handled (position not newer)
+                or self.journeys_ids_ids.get(vehicle_identity, (None,))[0]
+                != journey_identity
             ):
                 changed_journey_items.append(item)
                 changed_journey_identities.append(vehicle_identity)
@@ -852,39 +851,34 @@ class ImportLiveVehiclesCommand(BaseCommand):
         )
 
     def update(self) -> int:
-        with sentry_sdk.start_transaction(name=f"{self.source.name} update"):
-            now = timezone.localtime()
-            self.source.datetime = now
-            self.max_datetime = None
+        now = timezone.localtime()
+        self.source.datetime = now
+        self.max_datetime = None
 
-            wait = self.wait
+        wait = self.wait
 
-            with sentry_sdk.start_span(name="get changed items"):
-                try:
-                    (
-                        changed_items,
-                        changed_journey_items,
-                        changed_item_identities,
-                        changed_journey_identities,
-                        total_items,
-                    ) = self.get_changed_items()
-                except requests.exceptions.RequestException as e:
-                    logger.exception("error getting changed items")
-                    if self.source_name:
-                        append_status(
-                            self.status_key,
-                            Status(now, None, None, None, None, None, error=repr(e)),
-                        )
-                    return self.wait
+        try:
+            (
+                changed_items,
+                changed_journey_items,
+                changed_item_identities,
+                changed_journey_identities,
+                total_items,
+            ) = self.get_changed_items()
+        except (requests.exceptions.RequestException, DecodeError) as e:
+            logger.exception("error getting changed items")
+            if self.source_name:
+                append_status(
+                    self.status_key,
+                    Status(now, None, None, None, None, None, error=repr(e)),
+                )
+            return self.wait
 
-            handling_started = timezone.now()
+        handling_started = timezone.now()
 
-            with sentry_sdk.start_span(name="handle quick items") as span:
-                span.set_data("count", len(changed_items))
-                self.handle_items(changed_items, changed_item_identities)
-            with sentry_sdk.start_span(name="handle changed journey items") as span:
-                span.set_data("count", len(changed_journey_items))
-                self.handle_items(changed_journey_items, changed_journey_identities)
+        self.handle_items(changed_items, changed_item_identities)
+
+        self.handle_items(changed_journey_items, changed_journey_identities)
 
         if not total_items:
             # perhaps it's night time?
@@ -915,14 +909,19 @@ class ImportLiveVehiclesCommand(BaseCommand):
                 attributes={"source": self.source_name},
             )
 
+        if self.feed_interval and self.source.datetime is not now:
+            age = max((now - self.source.datetime).total_seconds(), 0)
+            wait = max(self.feed_interval + self.offset - age, wait)
+
         took = (timezone.now() - now).total_seconds()
         if took < wait:
             return wait - took
         return 0  # took longer than minimum wait
 
-    def handle(self, immediate=False, *args, **options):
-        if not immediate:
-            sleep(self.wait)
+    def handle(self, *args, **options):
+        if "SUPERVISOR_ENABLED" in os.environ:
+            # don't hammer the API if crashing and being restarted
+            sleep(random.uniform(1, self.wait))
         self.do_source()
         while True:
             wait = self.update()

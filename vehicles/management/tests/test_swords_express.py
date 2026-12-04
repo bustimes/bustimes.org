@@ -34,7 +34,7 @@ class SignalRTest(TestCase):
             time_machine.travel("2026-06-28", tick=False),
             patch(
                 "vehicles.management.import_live_vehicles.sleep",
-                side_effect=[None, None, StopLoop],
+                side_effect=[None, StopLoop],
             ),
         ):
             with (

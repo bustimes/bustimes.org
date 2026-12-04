@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime
 
 import requests
+from django.conf import settings
 from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 from django.utils import timezone
@@ -209,7 +210,7 @@ def import_alerts(feed_name: str):
     feed = FEEDS[feed_name]
 
     response = requests.get(
-        feed.alerts_url, headers={"User-Agent": "bustimes.org"}, timeout=10
+        feed.alerts_url, headers={"User-Agent": settings.USER_AGENT}, timeout=10
     )
     response.raise_for_status()
     message = gtfs_realtime_pb2.FeedMessage()

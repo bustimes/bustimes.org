@@ -262,6 +262,12 @@ class ViewsTests(TestCase):
 
         response = self.client.get("/search?q=sandwich+deal")
         self.assertContains(response, "<b>Sandwich</b> - <b>Deal</b>")
+
+        Service.objects.update(description="Sandwich <img src=x onerror=alert(1)> Deal")
+        response = self.client.get("/search?q=sandwich+deal")
+        self.assertContains(
+            response, "<b>Sandwich</b> &lt;img src=x onerror=alert(1)&gt; <b>Deal</b>"
+        )
         self.assertContains(
             response,
             '<li><a rel="next nofollow" href="?q=sandwich+deal&amp;page=2#services">2</a></li>',

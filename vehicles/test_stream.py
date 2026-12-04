@@ -58,6 +58,12 @@ class VehiclesStreamTest(SimpleTestCase):
 
         broadcaster.task.cancel()
 
+    def test_path(self):
+        self.assertEqual(
+            resolve("/stream/operators/ie-978,FL-EIN").kwargs,
+            {"kind": "operator", "ids": "ie-978,FL-EIN"},
+        )
+
     def test_bad_path(self):
         with self.assertRaises(Resolver404):
             resolve("/stream/stops/1")

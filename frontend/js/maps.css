@@ -219,12 +219,13 @@ main .big-map .breadcrumb {
   padding-left: .5em;
 }
 
-.big-map:has(> .sorry) {
+.big-map {
   display: flex;
   flex-direction: column;
 }
 
+.big-map > .maplibregl-map,
 .big-map > .sorry {
   flex: 1;
-  height: auto;
+  min-height: 0;
 }

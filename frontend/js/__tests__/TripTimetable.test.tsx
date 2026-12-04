@@ -151,6 +151,7 @@ const vehicle: Vehicle = {
 };
 
 Element.prototype.scrollIntoView = jest.fn();
+Element.prototype.scrollTo = jest.fn();
 
 it("renders trip timetable", async () => {
   const { container, rerender } = render(<TripTimetable trip={trip} />);

@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 
-from .models import Livery, Vehicle, get_text_colour, normalise_colour
+from .models import Livery, Vehicle, get_text_colour, hex_colour, normalise_colour
 
 
 class VehicleModelTests(TestCase):
@@ -106,6 +106,12 @@ class VehicleModelTests(TestCase):
         ):
             livery.clean_fields()
 
+        livery.left_css = "red</style><script>"
+        with self.assertRaisesMessage(
+            ValidationError, "{'left_css': ['Must not contain <']}"
+        ):
+            livery.clean_fields()
+
         livery.left_css = ""
         livery.stroke_colour = "transparent"
         with self.assertRaisesMessage(
@@ -121,6 +127,9 @@ class VehicleModelTests(TestCase):
         self.assertEqual(normalise_colour("#FF0000"), "#ff0000")
         self.assertEqual(normalise_colour("rgb(1, 2, 3)"), "rgb(1, 2, 3)")
         self.assertEqual(normalise_colour(None), "")
+        self.assertEqual(hex_colour(" #ABC"), "#aabbcc")
+        self.assertEqual(hex_colour("#red}*{display:none"), "")
+        self.assertEqual(hex_colour(None), "")
         self.assertEqual(get_text_colour("#000"), "#fff")
         self.assertEqual(get_text_colour("#ff0000"), "#fff")
         self.assertIsNone(get_text_colour("#ffaa00"))

@@ -65,7 +65,7 @@ jobs:
       with:
         cache-local-path: /__w/setup-uv-cache
 
-    - run: uv sync --group test --frozen --no-install-package psycopg-c && mkdir staticfiles
+    - run: uv sync --no-dev --group test --frozen --no-install-package psycopg-c && mkdir staticfiles
 
     - name: run tests
       env:

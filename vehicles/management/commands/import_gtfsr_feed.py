@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import requests
+from django.conf import settings
 from django.core.cache import cache
 from django.utils.dateparse import parse_duration
 from google.protobuf import json_format
@@ -68,9 +69,10 @@ def parse_feed(data: bytes):
 
 
 class Command(GTFSRCommand):
+    feed_interval = None
+
     @staticmethod
     def add_arguments(parser):
-        GTFSRCommand.add_arguments(parser)
         parser.add_argument(
             "feed",
             choices=[
@@ -92,7 +94,6 @@ class Command(GTFSRCommand):
         self.tzinfo = ZoneInfo(self.feed.timezone)
         self.source, _ = DataSource.objects.get_or_create(name=self.source_name)
         self.url = self.feed.vehicle_positions_url
-        self.session.headers["User-Agent"] = "bustimes.org"
         self.operator = Operator.objects.get(noc=self.feed.noc)
         return self
 
@@ -102,7 +103,7 @@ class Command(GTFSRCommand):
             try:
                 response = requests.get(
                     self.feed.trip_updates_url,
-                    headers={"User-Agent": "bustimes.org"},
+                    headers={"User-Agent": settings.USER_AGENT},
                     timeout=10,
                 )
                 response.raise_for_status()

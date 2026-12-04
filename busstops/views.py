@@ -36,6 +36,8 @@ from django.urls import resolve, reverse
 from django.utils import timezone
 from django.utils.cache import patch_response_headers
 from django.utils.functional import SimpleLazyObject
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import last_modified
 from django.views.generic.detail import DetailView
@@ -1893,11 +1895,24 @@ def search(request):
                 field = "description" if key == "services" else "name"
                 headlines = dict(
                     queryset.model.objects.filter(pk__in=[obj.pk for obj in page])
-                    .annotate(headline=SearchHeadline(field, query, config="english"))
+                    .annotate(
+                        headline=SearchHeadline(
+                            field,
+                            query,
+                            config="english",
+                            start_sel="\ue000",
+                            stop_sel="\ue001",
+                        )
+                    )
                     .values_list("pk", "headline")
                 )
                 for obj in page:
-                    obj.headline = headlines[obj.pk]
+                    # ts_headline doesn't escape HTML in the source text
+                    obj.headline = mark_safe(
+                        escape(headlines[obj.pk])
+                        .replace("\ue000", "<b>")
+                        .replace("\ue001", "</b>")
+                    )
 
                 context[key] = page
 
