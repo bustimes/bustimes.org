@@ -165,6 +165,12 @@
 2200YEA12104:
     locality_id: E0053026 # Eastrington not Easington
 
+# Swansea Univeristy (Bay Campus)
+5820WDB48439: 
+    bearing: N
+    heading: 0
+
+# Chesterfield Portland Close
 "100052667":
     street: Newbold Road
     latlong: POINT(-1.430246 53.240345)
