@@ -42,7 +42,12 @@ from busstops.models import (
 )
 from busstops.utils import get_coord_transform, get_datetime
 from disruptions.models import AffectedJourney
-from vehicles.models import VehicleJourney, get_text_colour, normalise_colour
+from vehicles.models import (
+    VehicleJourney,
+    get_text_colour,
+    hex_colour,
+    normalise_colour,
+)
 from vosa.models import Registration
 
 from ...models import (
@@ -1767,8 +1772,7 @@ class Command(BaseCommand):
             ):
                 service.description = description
 
-            if line.colour:
-                background = normalise_colour(f"#{line.colour}")
+            if line.colour and (background := hex_colour(f"#{line.colour}")):
                 foreground = normalise_colour(get_text_colour(background) or "#000")
                 lookup = {
                     "background": background,

@@ -77,6 +77,14 @@ def normalise_colour(colour: str | None) -> str:
     return colour
 
 
+def hex_colour(colour: str | None) -> str:
+    """Like normalise_colour, but returns "" for anything that isn't a hex colour"""
+    colour = normalise_colour(colour)
+    if re.fullmatch(r"#[0-9a-f]{6}", colour):
+        return colour
+    return ""
+
+
 def get_lightness(colour: str) -> float | None:
     """Returns OKLab L, between 0 and 1"""
     colour = normalise_colour(colour)
