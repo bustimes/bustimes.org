@@ -742,6 +742,19 @@ class ImportTransXChangeTest(TestCase):
             response, '<option value="2017-05-15">Monday 15 May 2017</option>'
         )
 
+        # journeys per day
+        with time_machine.travel("2017-04-28T00:00:00Z"):
+            response = self.client.get(
+                f"/operators/{service.operator.get().slug}/debug?date=2017-05-02"
+            )
+        self.assertContains(
+            response,
+            '<th scope="col" class="is-highlighted" title="SpringBank">Mon<br>15 May</th>',
+        )
+        self.assertContains(response, "?date=2017-05-15")
+        self.assertNotContains(response, "?date=2017-05-01")
+        self.assertNotContains(response, "?date=2017-05-02")
+
         self.client.force_login(self.user)
         response = self.client.get(f"{service.get_absolute_url()}/debug")
         self.assertContains(response, "SpringBank")

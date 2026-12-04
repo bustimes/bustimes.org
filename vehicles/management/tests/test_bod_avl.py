@@ -568,7 +568,6 @@ class BusOpenDataVehicleLocationsTest(TestCase):
 
             response = self.client.get("/operators/whip/debug")
             self.assertContains(response, '<a href="/services/u">U</a>')
-            self.assertContains(response, '<a href="/services/u/vehicles">')
 
     def test_handle_item(self):
         command = import_bod_avl.Command()

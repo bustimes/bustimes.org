@@ -4,16 +4,27 @@
 
 {% block canonical %}<meta name="robots" content="noindex,noarchive">{% endblock %}
 
+{% block bodyclass %}{% endblock %}
+
 {% block content %}
 
 <h1>{{ object }}</h1>
 
+<h2>Scheduled journeys by date</h2>
+
+<form>
+    <input type="date" name="date" aria-label="Start date" value="{{ dates.0.0.isoformat }}" required>
+    <input type="submit" value="Go">
+</form>
+
+<div class="table-wrapper">
 <table>
     <thead>
         <tr>
-            <th scope="col">Service</th>
-            <th scope="col">Current routes?</th>
-            <th scope="col">Tracking?</th>
+            <th scope="col"></th>
+            {% for date, bank_holiday in dates %}
+                <th scope="col"{% if bank_holiday %} class="is-highlighted" title="{{ bank_holiday }}"{% endif %}>{{ date|date:"D" }}<br>{{ date|date:"j M" }}</th>
+            {% endfor %}
         </tr>
     </thead>
     <tbody>
@@ -22,15 +33,21 @@
                 <td class="link">
                     <a href="{{ service.get_absolute_url }}">{{ service.get_line_name_and_brand }}</a>
                 </td>
-                <td>
-                    {{ service.current_routes|yesno }}
-                </td>
-                <td class="link">
-                    <a href="{{ service.get_absolute_url }}/vehicles">{{ service.last_tracked|yesno }}</a>
-                </td>
+                {% for date, count, bank_holiday in service.journeys %}
+                    <td class="link{% if bank_holiday %} is-highlighted{% endif %}">{% if count %}<a href="{{ service.get_absolute_url }}?date={{ date|date:"Y-m-d" }}">{{ count }}</a>{% endif %}</td>
+                {% endfor %}
             </tr>
         {% endfor %}
     </tbody>
+    <tfoot>
+        <tr>
+            <th scope="row">Total</th>
+            {% for count, bank_holiday in totals %}
+                <td{% if bank_holiday %} class="is-highlighted"{% endif %}>{{ count }}</td>
+            {% endfor %}
+        </tr>
+    </tfoot>
 </table>
+</div>
 
 {% endblock content %}

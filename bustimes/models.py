@@ -377,6 +377,10 @@ class CalendarQuerySet(models.QuerySet):
                 bank_holiday__bankholidaydate__date=when,
                 calendar=OuterRef("id"),
             )
+        if calendar_ids is not None:
+            calendar_bank_holidays = calendar_bank_holidays.filter(
+                calendar__in=calendar_ids
+            )
 
         bank_holiday_inclusions = Exists(calendar_bank_holidays.filter(operation=True))
 

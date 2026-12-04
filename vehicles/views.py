@@ -4,6 +4,7 @@ import datetime
 import logging
 import random
 import subprocess
+from collections import Counter
 from http import HTTPStatus
 from itertools import groupby, pairwise
 from urllib.parse import unquote
@@ -24,7 +25,7 @@ from django.db import (
     router,
     transaction,
 )
-from django.db.models import Case, F, OuterRef, Q, Value, When
+from django.db.models import Case, Count, F, OuterRef, Q, Value, When
 from django.db.models.aggregates import StringAgg
 from django.db.models.functions import Coalesce, Now
 from django.http import (
@@ -62,7 +63,14 @@ from busstops.models import (
     Service,
 )
 from busstops.utils import Crumb, get_bounding_box
-from bustimes.models import Garage, Route, Trip
+from bustimes.models import (
+    BANK_HOLIDAY_GROUPS,
+    BankHolidayDate,
+    Garage,
+    Route,
+    Trip,
+)
+from bustimes.utils import get_active_calendar_ids, get_active_route_ids
 from departures.gtfsr import get_trip_updates
 from photos.forms import PhotoForm
 from photos.utils import WrongLicense, add_flickr_photo, add_uploaded_photo
@@ -359,23 +367,55 @@ def operator_map(request, slug):
 def operator_debug(request, slug):
     operator = get_object_or_404(Operator, slug=slug)
 
-    services = operator.service_set.filter(current=True)
+    services = list(operator.service_set.filter(current=True))
 
-    services = services.annotate(
-        current_routes=Exists(
-            Route.objects.filter(
-                Q(end_date=None) | Q(end_date__gte=Now()), service=OuterRef("id")
-            )
+    # number of scheduled journeys per service per day
+    form = forms.DateForm(request.GET)
+    if form.is_valid():
+        start = form.cleaned_data["date"]
+    else:
+        start = timezone.localdate()
+    dates = [start + datetime.timedelta(days=i) for i in range(16)]
+    routes = list(
+        Route.objects.filter(
+            Q(end_date=None) | Q(end_date__gte=start),
+            Q(start_date=None) | Q(start_date__lte=dates[-1]),
+            service__in=[service.id for service in services],
         )
+        .with_service_modified_at()
+        .annotate(region_id=F("service__region_id"))
     )
-
-    pipe = redis_client.pipeline(transaction=False)
+    scotland = any(route.region_id == "S" for route in routes)
+    trip_counts = list(
+        Trip.objects.filter(route__in=routes, calendar__isnull=False)
+        .values_list("route__service", "route", "calendar")
+        .annotate(Count("id"))
+    )
+    calendar_ids = list({calendar_id for _, _, calendar_id, _ in trip_counts})
+    journeys = {service.id: Counter() for service in services}
+    with transaction.atomic(), connection.cursor() as cursor:
+        # with lots of calendars, the query planner's estimates trigger JIT compilation,
+        # which takes ~80% of the time
+        cursor.execute("SET LOCAL jit = off")
+        for date in dates:
+            route_ids = set(get_active_route_ids(routes, date))
+            active_calendar_ids = set(
+                get_active_calendar_ids(routes, date, scotland, calendar_ids)
+            )
+            for service_id, route_id, calendar_id, count in trip_counts:
+                if route_id in route_ids and calendar_id in active_calendar_ids:
+                    journeys[service_id][date] += count
+    bank_holiday_dates = BankHolidayDate.objects.filter(date__in=dates)
+    other_region = bank_holiday_dates.exclude(scotland=None).exclude(scotland=scotland)
+    bank_holidays = dict(
+        bank_holiday_dates.exclude(bank_holiday__name__in=BANK_HOLIDAY_GROUPS)
+        .exclude(date__in=other_region.values("date"))
+        .values_list("date", "bank_holiday__name")
+    )
     for service in services:
-        pipe.exists(f"service{service.id}vehicles")
-    tracking = pipe.execute()
-
-    for service, service_tracking in zip(services, tracking):
-        service.last_tracked = service_tracking
+        service.journeys = [
+            (date, journeys[service.id][date], date in bank_holidays) for date in dates
+        ]
 
     return render(
         request,
@@ -384,6 +424,11 @@ def operator_debug(request, slug):
             "object": operator,
             "breadcrumb": [operator],
             "services": services,
+            "dates": [(date, bank_holidays.get(date)) for date in dates],
+            "totals": [
+                (sum(journeys[s.id][date] for s in services), date in bank_holidays)
+                for date in dates
+            ],
         },
     )
 
