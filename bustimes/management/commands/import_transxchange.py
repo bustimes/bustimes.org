@@ -124,7 +124,6 @@ HEADSIGN_OPERATORS = (
     "PULH",
     "TFCN",
     "MNGN",
-    "SCSO",
     # First:
     "FBRI",
     "FSYO",
@@ -134,7 +133,6 @@ HEADSIGN_OPERATORS = (
     "FBRA",
     "FPOT",
     "FLEI",
-    "TPEN",
     # Stagecoach:
     "SCNE",
     "SCEM",
@@ -145,12 +143,14 @@ HEADSIGN_OPERATORS = (
     "SCOX",
     "MNSC",
     "SYRK",
+    "SCSO",
     # Transdev Blazefield:
     "LNUD",
     "KDTR",
     "FLYE",
     "HRGT",
     "YCST",
+    "TPEN",
     # Arriva:
     "AMID",
     # others:
