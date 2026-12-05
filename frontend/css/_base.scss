@@ -21,23 +21,25 @@
     color-scheme: light;
 }
 
-.dark-mode {
-    --brand-color: #444;
-    --brand-color-darker: #555;
-    --brand-color-darker-darker: #666;
+@media screen {
+    .dark-mode {
+        --brand-color: #444;
+        --brand-color-darker: #555;
+        --brand-color-darker-darker: #666;
 
-    --border-color: #444;
-    --border-color-darker: #555;
+        --border-color: #444;
+        --border-color-darker: #555;
 
-    --background-color: #222;
-    --text-color: #fff;
+        --background-color: #222;
+        --text-color: #fff;
 
-    --link-color: #E4BFFF;
-    --active-link-color: #fff;
+        --link-color: #E4BFFF;
+        --active-link-color: #fff;
 
-    --summary-marker-color: #eee;
+        --summary-marker-color: #eee;
 
-    color-scheme: dark;
+        color-scheme: dark;
+    }
 }
 
 body {
