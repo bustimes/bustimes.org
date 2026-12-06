@@ -183,13 +183,19 @@ class TflDepartures(RemoteDepartures):
         codes = VehicleCode.objects.filter(scheme="BODS", code__in=codes)
         vehicles = {
             code.code.removeprefix(prefix): code.vehicle
-            for code in codes.select_related("vehicle")
+            for code in codes.select_related("vehicle__latest_journey")
         }
-        for row in rows:
+        for row, item in zip(rows, data):
             if (vehicle := row.get("vehicle")) and (vehicle := vehicles.get(vehicle)):
                 row["vehicle"] = vehicle
-                if vehicle.latest_journey_id:
-                    row["link"] = f"/map#journey={vehicle.latest_journey_id}"
+                # only if the vehicle is tracking this very journey
+                if (
+                    (journey := vehicle.latest_journey)
+                    and journey.code
+                    and journey.code == item.get("tripId")
+                    and row["live"] - journey.datetime < datetime.timedelta(hours=12)
+                ):
+                    row["link"] = f"/map#journey={journey.id}"
         rows.sort(key=lambda row: row["live"])
         return rows
 

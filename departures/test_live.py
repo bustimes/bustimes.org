@@ -142,12 +142,22 @@ class LiveDeparturesTest(TestCase):
         )
         journey = VehicleJourney.objects.create(
             vehicle=vehicle_2,
+            code="420022",
             datetime="2016-07-26T17:00:00Z",
             date="2016-07-26",
             source=self.source,
         )
         vehicle_2.latest_journey = journey
         vehicle_2.save(update_fields=["latest_journey"])
+        # same trip, but yesterday - stopped tracking, so no link
+        vehicle_1.latest_journey = VehicleJourney.objects.create(
+            vehicle=vehicle_1,
+            code="420023",
+            datetime="2016-07-25T17:00:00Z",
+            date="2016-07-25",
+            source=self.source,
+        )
+        vehicle_1.save(update_fields=["latest_journey"])
 
         with (
             override_settings(TFL={}),

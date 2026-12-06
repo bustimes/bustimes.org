@@ -60,6 +60,7 @@ class CountdownTest(TestCase):
                 "lineName": "25",
                 "destinationName": "Holborn Viaduct",
                 "vehicleId": "SK20AYT",
+                "tripId": "78215",
                 "expectedArrival": "2026-10-13T11:09:04+00:00",
                 "modeName": "bus",
             },

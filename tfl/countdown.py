@@ -77,6 +77,7 @@ def parse(text) -> tuple[dict, dict]:
                     "lineName": line_name,
                     "destinationName": destination,
                     "vehicleId": reg,
+                    "tripId": str(trip_id),
                     "expectedArrival": expected_arrival,
                     "modeName": "bus",
                 }
