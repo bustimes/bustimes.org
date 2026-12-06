@@ -141,10 +141,21 @@
             return;  // let the browser handle it as normal, eg open in a new tab
         }
         event.preventDefault();
+        if (link.textContent === "Finding your location…") {
+            return;
+        }
+        var text = link.textContent;
+        link.textContent = "Finding your location…";
+        window.addEventListener("pageshow", function () {
+            link.textContent = text;
+        }, { once: true });
         navigator.geolocation.getCurrentPosition(function (position) {
             window.location = "/map#13/" + position.coords.latitude + "/" + position.coords.longitude;
         }, function () {
-            window.location = link.href;  // geolocation failed or was denied
+            window.location = link.href;  // geolocation failed, was denied or timed out
+        }, {
+            timeout: 10000,
+            maximumAge: 300000
         });
     });
 })();
