@@ -13,9 +13,18 @@ body #stickyAdContainer {
     display: none!important;
 }
 
-body,
-a {
-    color: #000;
+:root {
+    --brand-color: #fff;
+    --brand-color-darker: #eee;
+    --brand-color-darker-darker: #ddd;
+
+    --border-color: #ddd;
+    --border-color-darker: #ccc;
+
+    --text-color: #000;
+
+    --link-color: #000;
+    --active-link-color: #000;
 }
 
 main {
@@ -49,12 +58,4 @@ h1 {
 .table-wrapper,
 .timetable-wrapper {
     overflow: visible;
-}
-
-.timetable {
-    thead td,
-    td,
-    th {
-        border-color: #eee;
-    }
 }
