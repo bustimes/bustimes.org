@@ -10,7 +10,7 @@
 
 {% block head %}
     <meta property="og:title" content="Map – {{ object }}">
-    <link rel="stylesheet" media="print" href="/liveries.{{ liveries_css_version }}.css" onload="this.onload=null;this.removeAttribute('media')">
+    <script>LIVERIES_CSS_URL = "/liveries.{{ liveries_css_version }}.css";</script>
 {% endblock head %}
 
 {% block footer %}

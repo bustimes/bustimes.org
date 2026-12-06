@@ -43,7 +43,6 @@ from django.utils.cache import (
     set_response_etag,
 )
 from django.utils.decorators import method_decorator
-from django.views.decorators.cache import cache_control
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST, require_safe
 from django.views.generic.detail import DetailView
@@ -156,14 +155,32 @@ def vehicles(request):
     )
 
 
-@cache_control(max_age=3600)
-def liveries_css(request, version=0):
+def get_liveries_css(liveries) -> str:
     styles = []
-    liveries = Livery.objects.filter(published=True).order_by("left_css")
-    for _, livery_group in groupby(liveries, lambda livery: livery.right_css):
+    for _, livery_group in groupby(
+        liveries.order_by("left_css"), lambda livery: livery.right_css
+    ):
         livery_group = list(livery_group)
         styles += livery_group[0].get_styles([livery.id for livery in livery_group])
-    styles = "".join(styles)
+    return "".join(styles)
+
+
+def liveries_css(request, version=0):
+    liveries = Livery.objects.filter(published=True)
+
+    if "ids" in request.GET:
+        # just the liveries on a map
+        try:
+            ids = [int(livery_id) for livery_id in request.GET["ids"].split(",")[:500]]
+        except ValueError:
+            return cachable_400()
+        response = HttpResponse(
+            get_liveries_css(liveries.filter(id__in=ids)), content_type="text/css"
+        )
+        patch_cache_control(response, max_age=31536000, immutable=True)
+        return response
+
+    styles = get_liveries_css(liveries)
     try:
         completed_process = subprocess.run(
             ["lightningcss", "--minify"],
@@ -175,7 +192,9 @@ def liveries_css(request, version=0):
         pass
     else:
         styles = completed_process.stdout
-    return HttpResponse(styles, content_type="text/css")
+    response = HttpResponse(styles, content_type="text/css")
+    patch_cache_control(response, max_age=3600)
+    return response
 
 
 features_string_agg = StringAgg(
@@ -341,6 +360,11 @@ def operator_vehicles(request, slug=None, group_slug=None):
         ),
         "garage_column": len(garage_names) > 1,
     }
+
+    if livery_ids := {vehicle.livery_id for vehicle in vehicles if vehicle.livery_id}:
+        context["liveries_css"] = get_liveries_css(
+            Livery.objects.filter(published=True, id__in=livery_ids)
+        )
 
     return render(request, "operator_vehicles.html", context)
 

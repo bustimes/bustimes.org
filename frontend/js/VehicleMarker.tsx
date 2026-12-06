@@ -1,6 +1,8 @@
 import React, { type ReactElement, memo } from "react";
 import { type MapLayerMouseEvent, Marker } from "react-map-gl/maplibre";
 
+import { loadLivery } from "./liveries";
+
 export function getClickedVehicleMarkerId(
   e: MapLayerMouseEvent,
 ): number | undefined {
@@ -92,6 +94,12 @@ function VehicleMarker({ vehicle, selected }: VehicleMarkerProps) {
   }
 
   const liveryId = vehicle.vehicle?.livery;
+
+  React.useEffect(() => {
+    if (liveryId) {
+      loadLivery(liveryId);
+    }
+  }, [liveryId]);
 
   if (liveryId) {
     className += ` livery-${liveryId}`;

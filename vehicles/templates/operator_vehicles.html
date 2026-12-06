@@ -7,7 +7,7 @@
 {% endblock canonical %}
 
 {% block head %}
-    <link rel="stylesheet" href="/liveries.{{ liveries_css_version }}.css">
+    {% if liveries_css %}<style>{{ liveries_css|safe }}</style>{% endif %}
 {% endblock head %}
 
 {% block bodyclass %}{% endblock %}

@@ -1,7 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 
-import loadjs from "loadjs";
 import LoadingSorry from "./LoadingSorry";
 import type { ServiceMapMapProps } from "./ServiceMapMap";
 import type { Vehicle } from "./VehicleMarker";
@@ -9,11 +8,8 @@ import { recordSkew } from "./clockSkew";
 
 const ServiceMapMap = lazy(() => import("./ServiceMapMap"));
 
-let hasCss = false;
-
 declare global {
   interface Window {
-    LIVERIES_CSS_URL: string;
     SERVICES?: {
       id: number;
       line_names: string[];
@@ -125,11 +121,6 @@ export default function ServiceMap({ serviceId, buttonText }: ServiceMapProps) {
   React.useEffect(() => {
     if (isOpen) {
       document.body.classList.add("has-overlay");
-      if (!hasCss) {
-        loadjs(window.LIVERIES_CSS_URL, () => {
-          hasCss = true;
-        });
-      }
     } else {
       document.body.classList.remove("has-overlay");
     }

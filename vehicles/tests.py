@@ -605,6 +605,23 @@ class VehiclesTests(TestCase):
 &.right{{background:linear-gradient(270deg,red 50%,#00f 50%)}}}}\n""",
         )
 
+        # just the liveries on a map
+        response = self.client.get(f"/liveries.44.css?ids={self.livery.id},99")
+        self.assertIn(f".livery-{self.livery.id}{{", response.text)
+        self.assertIn("&.right{", response.text)
+        self.assertIn("immutable", response["Cache-Control"])
+
+        response = self.client.get("/liveries.44.css?ids=99")
+        self.assertEqual(response.text, "")
+
+        response = self.client.get("/liveries.44.css?ids=foo")
+        self.assertEqual(response.status_code, 400)
+
+        # fleet list has just its own liveries inline
+        response = self.client.get("/operators/lynx/vehicles")
+        self.assertContains(response, f"<style>.livery-{self.livery.id}{{")
+        self.assertNotContains(response, "/liveries.")
+
     def test_vehicle_edit_1(self):
         response = self.client.get("/vehicles/edits?status=pending")
         self.assertContains(response, "pending is not one of the available choices")
