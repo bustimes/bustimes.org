@@ -216,13 +216,17 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
 
     @staticmethod
     def add_directions(locations):
-        direction = None
+        direction = moved_at = None
         for i, location in enumerate(locations):
             previous = locations[max(i - 1, 0)]["coordinates"]
             following = locations[min(i + 1, len(locations) - 1)]["coordinates"]
-            # if barely moving, heading is just GPS noise - keep the last one
+            # if barely moving, heading is just GPS noise - keep the last one,
+            # unless it's been a while (might have turned round)
             if haversine(previous[::-1], following[::-1], Unit.METERS) > 25:
                 direction = calculate_bearing(previous, following)
+                moved_at = location["datetime"]
+            elif moved_at and location["datetime"] - moved_at > timedelta(minutes=5):
+                direction = None
             location["direction"] = direction
 
     @staticmethod
@@ -257,14 +261,20 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
             logger.exception("error calculating vehicle headings")
             return
 
+        near_rows = np.flatnonzero((distances < 100).any(axis=1))
+        if not near_rows.size:
+            return
         heading_diff = np.abs(
-            (stop_headings[None, :] - vehicle_headings[:, None] + 180) % 360 - 180
+            (stop_headings[None, :] - vehicle_headings[near_rows, None] + 180) % 360
+            - 180
         )
-        aligned = np.isnan(heading_diff) | (heading_diff < 90)
+        aligned = np.zeros(distances.shape, dtype=bool)
+        aligned[near_rows] = np.isnan(heading_diff) | (heading_diff < 90)
         # stop bearings are sometimes wrong
-        scores = np.where(
-            distances < np.where(aligned, 100, 25),
-            1 + 0.1 * aligned + (100 - distances) / 1000,
+        scores = np.zeros(distances.shape)
+        scores[near_rows] = np.where(
+            distances[near_rows] < np.where(aligned[near_rows], 100, 25),
+            1 + 0.1 * aligned[near_rows] + (100 - distances[near_rows]) / 1000,
             0,
         )
 
@@ -277,42 +287,56 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
         best = np.zeros(rows.size)  # best[k]: best total using up to rows[k]
         history = []
         for column in near:
-            candidate = best + column
-            history.append(candidate)
+            matched = np.concatenate(([0], best[:-1])) + column
+            took = (column > 0) & (matched > best)
+            candidate = np.where(took, matched, best)
+            history.append((candidate, took))
             best = np.maximum.accumulate(candidate)
 
         matches = []
         k = rows.size - 1
         for j in range(len(stops) - 1, -1, -1):
-            k = int(np.argmax(history[j][: k + 1]))
-            if near[j, k]:
+            if k < 0:
+                break
+            candidate, took = history[j]
+            k = int(np.argmax(candidate[: k + 1]))
+            if took[k]:
                 matches.append((j, int(rows[k])))
+                k -= 1
         matches.reverse()
 
         if in_progress:
+            # skipped lots of stops - maybe a circular route's last stop, while
+            # still at the first
+            for n in range(1, len(matches)):
+                if matches[n][0] - matches[n - 1][0] > 4:
+                    matches = matches[:n]
+                    break
             # facing the wrong way and not yet followed by a match facing the right
             # way - maybe the other side of the road
-            last_aligned = max((j for j, i in matches if aligned[i, j]), default=-1)
+            last_aligned = max(
+                (j for j, i in matches if aligned[i, j] or j == len(stops) - 1),
+                default=-1,
+            )
             matches = [(j, i) for j, i in matches if j <= last_aligned]
 
         for n, (j, i) in enumerate(matches):
-            # first and last locations near the stop (and not nearer the neighbouring
-            # matched stops)
-            prev_j, after = matches[n - 1] if n else (j, -1)
+            # first and last locations near the stop, not nearer the neighbouring
+            # matched stops
+            prev_j, after = matches[n - 1] if n else (None, -1)
             next_j, before = (
-                matches[n + 1] if n + 1 < len(matches) else (j, len(locations))
+                matches[n + 1] if n + 1 < len(matches) else (None, len(locations))
             )
             first = last = i
-            while (
-                first - 1 > after
-                and scores[first - 1, j]
-                and scores[first - 1, j] >= scores[first - 1, prev_j]
+            while first - 1 > after and scores[first - 1, j] > (
+                scores[first - 1, prev_j] if prev_j is not None else 0
             ):
                 first -= 1
             while (
                 last + 1 < before
                 and scores[last + 1, j]
-                and scores[last + 1, j] >= scores[last + 1, next_j]
+                and scores[last + 1, j]
+                >= (scores[last + 1, next_j] if next_j is not None else 0)
             ):
                 last += 1
 

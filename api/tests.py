@@ -316,6 +316,7 @@ class ActualTimesTest(SimpleTestCase):
             stop_time(0, 52.003, 0),
             stop_time(0, 52.006, 0),
             stop_time(0.0002, 52.0045, 180),
+            stop_time(0.0002, 52, 180),
         ]
         when = [datetime(2026, 12, 6, 10, minute, tzinfo=UTC) for minute in range(3)]
         VehicleJourneyViewSet.set_actual_times(
@@ -367,16 +368,87 @@ class ActualTimesTest(SimpleTestCase):
         )
 
     def test_add_directions(self):
+        start = datetime(2026, 12, 6, 10, tzinfo=UTC)
         locations = [
-            {"coordinates": [0, 52]},
-            {"coordinates": [0, 52.0001]},
-            {"coordinates": [0, 52.001]},
-            {"coordinates": [0, 52.002]},
-            {"coordinates": [0, 52.0021]},
-            {"coordinates": [0.00001, 52.0021]},
+            {"coordinates": coordinates, "datetime": start + timedelta(minutes=i)}
+            for i, coordinates in enumerate(
+                [
+                    [0, 52],
+                    [0, 52.0001],
+                    [0, 52.001],
+                    [0, 52.002],
+                    [0, 52.0021],
+                    [0.00001, 52.0021],
+                    [0, 52.0021],
+                    [0, 52.0021],
+                    [0, 52.0021],
+                    [0, 52.0021],
+                ]
+            )
         ]
         VehicleJourneyViewSet.add_directions(locations)
         self.assertEqual(
             [location["direction"] for location in locations],
-            [None, 0, 0, 0, 0, 0],
+            [None, 0, 0, 0, 0, 0, 0, 0, 0, None],
         )
+
+    def test_dwell(self):
+        stop_times = [stop_time(0, 52, 0), stop_time(0, 52.003, 0)]
+        stop_times[0].arrival = timedelta(hours=9, minutes=55)
+        start = datetime(2026, 12, 6, 10, tzinfo=UTC)
+        locations = [
+            {
+                "coordinates": [0, latitude],
+                "datetime": start + timedelta(minutes=i),
+                "direction": 0,
+            }
+            for i, latitude in enumerate((51.9995, 52, 52, 52.0005, 52.003))
+        ]
+        VehicleJourneyViewSet.set_actual_times(stop_times, locations)
+        self.assertEqual(stop_times[0].actual_arrival_time, locations[0]["datetime"])
+        self.assertEqual(stop_times[0].actual_departure_time, locations[3]["datetime"])
+
+    def test_circular_waiting_at_start(self):
+        stop_times = [
+            stop_time(0, 52, 0),
+            stop_time(0, 52.003, 0),
+            stop_time(0.003, 52.003, 0),
+            stop_time(0.003, 52, 0),
+            stop_time(0.0015, 51.999, 0),
+            stop_time(0, 52, 0),
+        ]
+        start = datetime(2026, 12, 6, 10, tzinfo=UTC)
+        locations = [
+            {
+                "coordinates": [0, 52],
+                "datetime": start + timedelta(minutes=i),
+                "direction": None,
+            }
+            for i in range(5)
+        ]
+        VehicleJourneyViewSet.set_actual_times(stop_times, locations, in_progress=True)
+        self.assertEqual(
+            [getattr(stop, "actual_departure_time", None) for stop in stop_times],
+            [locations[-1]["datetime"], None, None, None, None, None],
+        )
+
+    def test_latest_journey_terminus_facing_other_way(self):
+        stop_times = [
+            stop_time(0, 52, 0),
+            stop_time(0, 52.003, 0),
+            stop_time(0, 52.006, 180),
+        ]
+        when = [datetime(2026, 12, 6, 10, minute, tzinfo=UTC) for minute in range(3)]
+        VehicleJourneyViewSet.set_actual_times(
+            stop_times,
+            [
+                {
+                    "coordinates": [0, 52 + 0.003 * i],
+                    "datetime": when[i],
+                    "direction": 0,
+                }
+                for i in range(3)
+            ],
+            in_progress=True,
+        )
+        self.assertEqual(stop_times[2].actual_departure_time, when[2])
