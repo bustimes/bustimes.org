@@ -9,6 +9,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from busstops.models import AdminArea, DataSource, Operator, Region, Service, StopPoint
+from vehicles.models import VehicleJourney
 
 from ...download_utils import download_if_modified
 from ...models import Route, Trip
@@ -71,10 +72,35 @@ class GTFSTest(TestCase):
         ):
             call_command("import_gtfs", ["Mortons", "Wexford Bus", "Seamus Doherty"])
 
+            # trips no longer in the feed (e.g. yesterday's)
+            route = Route.objects.first()
+            tracked, untracked = Trip.objects.bulk_create(
+                [
+                    Trip(
+                        route=route,
+                        ticket_machine_code=code,
+                        start=datetime.timedelta(hours=9),
+                        end=datetime.timedelta(hours=10),
+                    )
+                    for code in ("tracked", "untracked")
+                ]
+            )
+            VehicleJourney.objects.create(
+                datetime="2017-06-06T09:00:00Z",
+                date="2017-06-06",
+                source=route.source,
+                trip=tracked,
+            )
+
             cassette.rewind()
 
             # import a second time - test that it's OK if stuff already exists
             call_command("import_gtfs", ["Mortons", "Wexford Bus", "Seamus Doherty"])
+
+        # tracked trip detached from its route, like import_transxchange does
+        tracked.refresh_from_db()
+        self.assertIsNone(tracked.route)
+        self.assertFalse(Trip.objects.filter(id=untracked.id).exists())
 
         self.assertEqual(
             warnings.output,

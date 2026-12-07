@@ -10,12 +10,13 @@ import shapely
 import shapely.ops as so
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection, transaction
-from django.db.models import Min, OuterRef, Subquery
+from django.db.models import Exists, Min, OuterRef, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_duration
 from shapely.errors import EmptyPartError
 
 from busstops.models import Operator, Service, StopPoint
+from vehicles.models import VehicleJourney
 
 from .models import (
     Calendar,
@@ -464,6 +465,15 @@ def save_trips(trip_objs: list, fields: list, batch_size: int = 1000) -> list:
     return existing_trips
 
 
+def remove_old_trips(trips) -> None:
+    """Delete trips no longer in the feed, except ones a vehicle journey refers
+    to, which are detached from their route instead (like import_transxchange)
+    """
+    tracked = Exists(VehicleJourney.objects.filter(trip=OuterRef("pk")))
+    logger.info(trips.filter(tracked).update(route=None))
+    logger.info(trips.filter(~tracked).delete())
+
+
 def set_route_start_dates(source) -> None:
     source.route_set.update(
         start_date=Subquery(
@@ -488,13 +498,13 @@ def finish_gtfs_import(
         if update_geometry:
             service.update_geometry()
 
-    logger.info(
-        source.route_set.exclude(id__in=[route.id for route in routes]).delete()
+    remove_old_trips(
+        Trip.objects.filter(route__source=source).exclude(
+            id__in=[trip.id for trip in trip_objs]
+        )
     )
     logger.info(
-        Trip.objects.filter(route__source=source)
-        .exclude(id__in=[trip.id for trip in trip_objs])
-        .delete()
+        source.route_set.exclude(id__in=[route.id for route in routes]).delete()
     )
     logger.info(
         operator.service_set.filter(current=True, route__isnull=True).update(

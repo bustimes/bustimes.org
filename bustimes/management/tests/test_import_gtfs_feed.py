@@ -419,6 +419,22 @@ class FlibcoTest(TestCase):
             return_value=(True, None),
         ):
             call_command("import_gtfs_feed", "flibco-lil")
+
+            # trips no longer in the feed
+            route = Route.objects.filter(service__line_name="LIL").first()
+            tracked, untracked = Trip.objects.bulk_create(
+                [
+                    Trip(route=route, start="0", end="0", ticket_machine_code=code)
+                    for code in ("tracked", "untracked")
+                ]
+            )
+            VehicleJourney.objects.create(
+                datetime="2026-01-01T09:00:00Z",
+                date="2026-01-01",
+                source=other_source,
+                trip=tracked,
+            )
+
             call_command("import_gtfs_feed", "flibco-lil")
 
         service = Service.objects.get(line_name="LIL")
@@ -443,6 +459,10 @@ class FlibcoTest(TestCase):
 
         # another source's trips for the same operator are left alone
         self.assertTrue(Trip.objects.filter(id=other_trip.id).exists())
+
+        tracked.refresh_from_db()
+        self.assertIsNone(tracked.route)
+        self.assertFalse(Trip.objects.filter(id=untracked.id).exists())
 
         response = self.client.get(service.get_absolute_url())
         self.assertContains(response, 'id="map"')

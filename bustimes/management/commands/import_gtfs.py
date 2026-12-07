@@ -20,6 +20,7 @@ from ...gtfs_utils import (
     get_calendars,
     get_first_and_last_stop_times,
     get_str,
+    remove_old_trips,
     save_trips,
     set_trip_times,
 )
@@ -246,10 +247,13 @@ class Command(BaseCommand):
         kept_trip_ids = {trip.pk for trip in trips.values() if trip}
         del trips
 
-        # remove trips that used to belong to these routes but weren't in this import
-        Trip.objects.filter(route__in=self.routes.values()).exclude(
-            id__in=kept_trip_ids
-        ).delete()
+        # trips that used to belong to these routes but weren't in this import
+        # (e.g. yesterday's, which NTA feeds drop)
+        remove_old_trips(
+            Trip.objects.filter(route__in=self.routes.values()).exclude(
+                id__in=kept_trip_ids
+            )
+        )
 
         services = Service.objects.filter(id__in=self.services.keys())
 
