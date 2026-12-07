@@ -483,16 +483,14 @@ class StopPoint(models.Model):
     }
 
     def get_unqualified_name(self):
-        if self.indicator:
-            if (
-                " " in self.indicator
-                and self.indicator.lower() in self.common_name.lower()
-            ):
-                return self.common_name  # not 'Bus Station stand V (Stand V)'
-            return f"{self.common_name} ({self.indicator})"
+        common_name = self.common_name
         if self.atco_code[:3] == "940":
-            return self.common_name.replace(" Underground Station", "")
-        return self.common_name
+            common_name = common_name.replace(" Underground Station", "")
+        if self.indicator:
+            if " " in self.indicator and self.indicator.lower() in common_name.lower():
+                return common_name  # not 'Bus Station stand V (Stand V)'
+            return f"{common_name} ({self.indicator})"
+        return common_name
 
     def get_arrow(self):
         if self.bearing:
@@ -501,6 +499,8 @@ class StopPoint(models.Model):
 
     def get_qualified_name(self, short=True):
         name = self.get_unqualified_name()
+        if self.atco_code[:3] == "940" and self.common_name.endswith("Station"):
+            return name  # not 'Brondesbury Kilburn Underground Station'
         if self.locality:
             locality_name = self.locality.name.replace(" Town Centre", "").replace(
                 " City Centre", ""
@@ -544,8 +544,8 @@ class StopPoint(models.Model):
                 return self.indicator
 
             parts = self.indicator.split()
-            if len(parts) == 2 and len(parts[1]) < 3:
-                a, b = parts
+            if len(parts) in (2, 3) and len(parts[-1]) < 3:
+                a, b = parts[-2:]  # 'Platform 1' or 'Westbound Platform 1'
                 match a.lower():
                     case "stop" | "bay" | "stand" | "stance" | "gate" | "platform":
                         return b

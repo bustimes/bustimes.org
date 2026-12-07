@@ -682,6 +682,7 @@ class AdminAreaDetailView(DetailView):
                 )
             )
             context["services"] = sorted(services, key=Service.get_order)
+            context["colours"] = get_colours(context["services"])
             context["modes"] = {
                 service.mode for service in context["services"] if service.mode
             }
@@ -831,8 +832,9 @@ def get_departures_context(stop, services, form_data, stops=None) -> dict:
         context["stoparea"] = stop
         for child_stop in stops:
             if " " in child_stop.indicator:
-                prefix = child_stop.indicator.split(" ")[0].title()
-                context["indicator_prefix"] = prefix  # Stand, Stance, Stop
+                # Stand, Stance, Stop, Platform ('Eastbound Platform 6')
+                prefix = child_stop.indicator.split()[-2].title()
+                context["indicator_prefix"] = prefix
                 break
         if "breadcrumb" in context and child_stop.locality:
             context["breadcrumb"] += [child_stop.locality.parent, child_stop.locality]

@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 from zoneinfo import ZoneInfo
 
 import requests
@@ -139,6 +140,12 @@ class RemoteDepartures(Departures):
         return self.departures_from_response(response)
 
 
+def get_platform(text: str | None) -> str | None:
+    """'Southbound - Platform 6' -> '6'"""
+    if text and (match := re.search(r"\bplatform (\w+)", text, re.IGNORECASE)):
+        return match[1].upper()
+
+
 class TflDepartures(RemoteDepartures):
     """Departures from the Transport for London API"""
 
@@ -159,7 +166,9 @@ class TflDepartures(RemoteDepartures):
         row = {
             "live": parse_datetime(item.get("expectedArrival")),
             "service": self.get_service(item.get("lineName")),
-            "destination": item.get("destinationName"),
+            "destination": (item.get("destinationName") or "").removesuffix(
+                " Underground Station"
+            ),
         }
         if item["modeName"] == "bus":
             row["vehicle"] = item["vehicleId"]
@@ -174,7 +183,27 @@ class TflDepartures(RemoteDepartures):
         return super().get_departures()
 
     def departures_from_response(self, res) -> list:
-        return self.departures_from_data(res.json())
+        data = res.json()
+        if self.stop.stop_type in {"FBT", "PLT"}:
+            # the API gives arrivals for the whole station - pick this platform's
+            line_names = {
+                line_name.lower()
+                for service in self.services
+                for line_name in service.get_line_names()
+            }
+            data = [
+                item
+                for item in data
+                if item.get("destinationNaptanId") != self.stop.stop_area_id
+                and (item.get("lineName") or "").lower() in line_names
+            ]
+        if platform := get_platform(self.stop.indicator):
+            data = [
+                item
+                for item in data
+                if get_platform(item.get("platformName")) == platform
+            ] or data
+        return self.departures_from_data(data)
 
     def departures_from_data(self, data) -> list:
         rows = [self.get_row(item) for item in data]

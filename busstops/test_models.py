@@ -235,6 +235,15 @@ class StopPointTests(TestCase):
         stop = StopPoint(common_name="Bus Station stand V", indicator="Stand V")
         self.assertEqual("Bus Station stand V", stop.get_qualified_name())
 
+        stop = StopPoint(
+            atco_code="9400ZZLUKBN2",
+            common_name="Kilburn Underground Station",
+            indicator="Northbound Platform 2",
+            locality=Locality(name="Brondesbury"),
+        )
+        self.assertEqual("Kilburn (Northbound Platform 2)", stop.get_qualified_name())
+        self.assertEqual("2", stop.get_icon())
+
     def test_admin(self):
         self.client.force_login(self.user)
 

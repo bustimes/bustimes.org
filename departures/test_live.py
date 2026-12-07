@@ -1,7 +1,7 @@
 """Tests for live departures"""
 
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import time_machine
 import vcr
@@ -230,6 +230,42 @@ class LiveDeparturesTest(TestCase):
         )
 
     @time_machine.travel("2019-02-09T10:00:00Z")
+    def test_tfl_platform(self):
+        stop = StopPoint(
+            atco_code="9400ZZLUGPK3",
+            stop_type="PLT",
+            stop_area_id="940GZZLUGPK",
+            indicator="Southbound Platform 6",
+        )
+        arrivals = [
+            {
+                "expectedArrival": "2026-12-07T07:00:00Z",
+                "lineName": line_name,
+                "destinationName": f"{destination} Underground Station",
+                "destinationNaptanId": destination_id,
+                "platformName": platform,
+                "modeName": "tube",
+            }
+            for line_name, destination, destination_id, platform in (
+                ("Jubilee", "Stratford", "940GZZLUSTD", "Southbound - Platform 6"),
+                ("Jubilee", "Stanmore", "940GZZLUSTM", "Northbound - Platform 5"),
+                ("Jubilee", "Green Park", "940GZZLUGPK", "Southbound - Platform 6"),
+                ("Piccadilly", "Cockfosters", "940GZZLUCKS", "Eastbound - Platform 2"),
+            )
+        ]
+        response = Mock(json=Mock(return_value=arrivals))
+
+        departures = sources.TflDepartures(stop, [Service(line_name="Jubilee")])
+        rows = departures.departures_from_response(response)
+        self.assertEqual(["Stratford"], [row["destination"] for row in rows])
+
+        # no platform matches, so show all Jubilee line departures
+        stop.indicator = "Southbound Platform 7"
+        rows = departures.departures_from_response(response)
+        self.assertEqual(
+            ["Stratford", "Stanmore"], [row["destination"] for row in rows]
+        )
+
     def test_timetable_departures_vehicle_journey(self):
         """if a trip has multiple journeys (e.g. another vehicle took over),
         link to the latest"""

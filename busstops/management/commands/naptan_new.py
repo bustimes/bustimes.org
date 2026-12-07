@@ -292,9 +292,11 @@ class Command(BaseCommand):
         source.datetime = modified_at
 
         # set up overrides/corrections
-        overrides_path = settings.BASE_DIR / "fixtures" / "stops.yaml"
-        with overrides_path.open() as open_file:
-            self.overrides: dict = yaml.load(open_file, yaml.BaseLoader)
+        self.overrides: dict = {}
+        for filename in ("platforms.yaml", "stops.yaml"):
+            overrides_path = settings.BASE_DIR / "fixtures" / filename
+            with overrides_path.open() as open_file:
+                self.overrides |= yaml.load(open_file, yaml.BaseLoader)
 
         # do this now to detect invalid WKTs (stray commas etc)
         for atco_code in self.overrides:
