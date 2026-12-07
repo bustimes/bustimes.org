@@ -1,11 +1,13 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import fakeredis
 import requests
+from django.contrib.gis.geos import Point
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from vcr import use_cassette
 
 from busstops.models import DataSource, StopPoint
@@ -245,4 +247,136 @@ class ApiTest(TestCase):
                 "2026-10-08 18:00:10+01:00",
                 "2026-10-08 18:05:00+01:00",
             ],
+        )
+
+
+def stop_time(lon, lat, heading):
+    return SimpleNamespace(
+        stop=SimpleNamespace(latlong=Point(lon, lat), get_heading=lambda: heading),
+        arrival=None,
+        departure=timedelta(hours=13, minutes=29),
+    )
+
+
+class ActualTimesTest(SimpleTestCase):
+    def test_first_stop_wrong_heading(self):
+        # C3 leaving Hayfield northbound, though the stop faces south
+        stop_times = [
+            stop_time(-6.5902, 53.370596, 180),
+            stop_time(-6.589338, 53.372993, 0),
+        ]
+        when = datetime(2026, 12, 6, 13, 31, 32, tzinfo=UTC)
+        later = datetime(2026, 12, 6, 13, 32, 50, tzinfo=UTC)
+        VehicleJourneyViewSet.set_actual_times(
+            stop_times,
+            [
+                {
+                    "coordinates": [-6.59044, 53.37068],
+                    "datetime": when,
+                    "direction": 17,
+                },
+                {
+                    "coordinates": [-6.5893, 53.3731],
+                    "datetime": later,
+                    "direction": 10,
+                },
+            ],
+        )
+        self.assertEqual(stop_times[0].actual_departure_time, when)
+        self.assertEqual(stop_times[1].actual_departure_time, later)
+
+    def test_out_and_back_then_depot(self):
+        # up one side of a road and back down the other, then back up to the depot
+        stop_times = [
+            stop_time(0, 52, 0),
+            stop_time(0, 52.005, 0),
+            stop_time(0.0003, 52.005, 180),
+            stop_time(0.0003, 52, 180),
+        ]
+        when = [datetime(2026, 12, 6, 20, minute, tzinfo=UTC) for minute in range(5)]
+        VehicleJourneyViewSet.set_actual_times(
+            stop_times,
+            [
+                {"coordinates": [0, 52], "datetime": when[0], "direction": 0},
+                {"coordinates": [0, 52.005], "datetime": when[1], "direction": 0},
+                {
+                    "coordinates": [0.0003, 52.005],
+                    "datetime": when[2],
+                    "direction": 180,
+                },
+                {"coordinates": [0.0003, 52], "datetime": when[3], "direction": 180},
+                {"coordinates": [0, 52.0051], "datetime": when[4], "direction": 0},
+            ],
+        )
+        self.assertEqual([stop.actual_departure_time for stop in stop_times], when[:4])
+
+    def test_in_progress_other_side_of_road(self):
+        stop_times = [
+            stop_time(0, 52, 0),
+            stop_time(0, 52.003, 0),
+            stop_time(0, 52.006, 0),
+            stop_time(0.0002, 52.0045, 180),
+        ]
+        when = [datetime(2026, 12, 6, 10, minute, tzinfo=UTC) for minute in range(3)]
+        VehicleJourneyViewSet.set_actual_times(
+            stop_times,
+            [
+                {"coordinates": [0, 52], "datetime": when[0], "direction": 0},
+                {"coordinates": [0, 52.003], "datetime": when[1], "direction": 0},
+                {"coordinates": [0, 52.0045], "datetime": when[2], "direction": 0},
+            ],
+            in_progress=True,
+        )
+        self.assertEqual(stop_times[1].actual_departure_time, when[1])
+        self.assertFalse(hasattr(stop_times[3], "actual_departure_time"))
+
+    def test_finished_wrong_heading_last_stop(self):
+        stop_times = [stop_time(0, 52, 0), stop_time(0, 52.003, 180)]
+        when = [datetime(2026, 12, 6, 10, minute, tzinfo=UTC) for minute in range(2)]
+        VehicleJourneyViewSet.set_actual_times(
+            stop_times,
+            [
+                {"coordinates": [0, 52], "datetime": when[0], "direction": 0},
+                {"coordinates": [0, 52.003], "datetime": when[1], "direction": 0},
+            ],
+        )
+        self.assertEqual(stop_times[1].actual_departure_time, when[1])
+
+    def test_long_wait_near_earlier_stop(self):
+        stop_times = [stop_time(0, 52 + 0.003 * i, 0) for i in range(5)]
+        start = datetime(2026, 12, 6, 10, tzinfo=UTC)
+        locations = [
+            {
+                "coordinates": [0, 52 + 0.003 * i],
+                "datetime": start + timedelta(minutes=i),
+                "direction": 0,
+            }
+            for i in range(5)
+        ] + [
+            {
+                "coordinates": [0, 52.003],
+                "datetime": start + timedelta(minutes=10, seconds=10 * i),
+                "direction": 180,
+            }
+            for i in range(100)
+        ]
+        VehicleJourneyViewSet.set_actual_times(stop_times, locations)
+        self.assertEqual(
+            [stop.actual_departure_time for stop in stop_times],
+            [location["datetime"] for location in locations[:5]],
+        )
+
+    def test_add_directions(self):
+        locations = [
+            {"coordinates": [0, 52]},
+            {"coordinates": [0, 52.0001]},
+            {"coordinates": [0, 52.001]},
+            {"coordinates": [0, 52.002]},
+            {"coordinates": [0, 52.0021]},
+            {"coordinates": [0.00001, 52.0021]},
+        ]
+        VehicleJourneyViewSet.add_directions(locations)
+        self.assertEqual(
+            [location["direction"] for location in locations],
+            [None, 0, 0, 0, 0, 0],
         )

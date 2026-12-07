@@ -11,7 +11,7 @@ from django.db.models import Prefetch, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
-from haversine import Unit, haversine_vector
+from haversine import Unit, haversine, haversine_vector
 from msgspec.json import decode
 from rest_framework import pagination, viewsets
 from rest_framework.decorators import action
@@ -215,7 +215,18 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
         return qs
 
     @staticmethod
-    def set_actual_times(stop_times, locations):
+    def add_directions(locations):
+        direction = None
+        for i, location in enumerate(locations):
+            previous = locations[max(i - 1, 0)]["coordinates"]
+            following = locations[min(i + 1, len(locations) - 1)]["coordinates"]
+            # if barely moving, heading is just GPS noise - keep the last one
+            if haversine(previous[::-1], following[::-1], Unit.METERS) > 25:
+                direction = calculate_bearing(previous, following)
+            location["direction"] = direction
+
+    @staticmethod
+    def set_actual_times(stop_times, locations, in_progress=False):
         stops = [st for st in stop_times if st.stop and st.stop.latlong]
         if not stops:
             return
@@ -231,38 +242,89 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
             ],
             dtype=float,
         )
+        vehicle_headings = np.array(
+            [
+                loc["direction"] if loc.get("direction") is not None else np.nan
+                for loc in locations
+            ],
+            dtype=float,
+        )
         try:
-            haversine_vector_results = haversine_vector(
+            distances = haversine_vector(
                 stop_coords, vehicle_coords, Unit.METERS, comb=True
             )
         except ValueError:
             logger.exception("error calculating vehicle headings")
             return
 
-        for distances, location in zip(haversine_vector_results, locations):
-            vehicle_heading = location.get("direction")
-            if vehicle_heading is not None:
-                heading_diff = np.abs(
-                    ((stop_headings - vehicle_heading) + 180) % 360 - 180
-                )
-                aligned = np.isnan(heading_diff) | (heading_diff < 90)
-                if aligned.any():
-                    idx = int(np.argmin(np.where(aligned, distances, np.inf)))
-                else:
-                    idx = int(np.argmin(distances))
-            else:
-                idx = int(np.argmin(distances))
+        heading_diff = np.abs(
+            (stop_headings[None, :] - vehicle_headings[:, None] + 180) % 360 - 180
+        )
+        aligned = np.isnan(heading_diff) | (heading_diff < 90)
+        # stop bearings are sometimes wrong
+        scores = np.where(
+            distances < np.where(aligned, 100, 25),
+            1 + 0.1 * aligned + (100 - distances) / 1000,
+            0,
+        )
 
-            if distances[idx] < 100:
-                stop = stops[idx]
-                if (
-                    stop.arrival is not None
-                    and stop.departure is not None
-                    and stop.arrival != stop.departure
-                    and not getattr(stop, "actual_arrival_time", None)
-                ):
-                    stop.actual_arrival_time = location["datetime"]
-                stop.actual_departure_time = location["datetime"]
+        # match each stop to at most one location, in trip order, so depot runs,
+        # out-and-back sections and long waits can't overwrite or outweigh others
+        rows = np.flatnonzero(scores.any(axis=1))
+        if not rows.size:
+            return
+        near = scores[rows].T
+        best = np.zeros(rows.size)  # best[k]: best total using up to rows[k]
+        history = []
+        for column in near:
+            candidate = best + column
+            history.append(candidate)
+            best = np.maximum.accumulate(candidate)
+
+        matches = []
+        k = rows.size - 1
+        for j in range(len(stops) - 1, -1, -1):
+            k = int(np.argmax(history[j][: k + 1]))
+            if near[j, k]:
+                matches.append((j, int(rows[k])))
+        matches.reverse()
+
+        if in_progress:
+            # facing the wrong way and not yet followed by a match facing the right
+            # way - maybe the other side of the road
+            last_aligned = max((j for j, i in matches if aligned[i, j]), default=-1)
+            matches = [(j, i) for j, i in matches if j <= last_aligned]
+
+        for n, (j, i) in enumerate(matches):
+            # first and last locations near the stop (and not nearer the neighbouring
+            # matched stops)
+            prev_j, after = matches[n - 1] if n else (j, -1)
+            next_j, before = (
+                matches[n + 1] if n + 1 < len(matches) else (j, len(locations))
+            )
+            first = last = i
+            while (
+                first - 1 > after
+                and scores[first - 1, j]
+                and scores[first - 1, j] >= scores[first - 1, prev_j]
+            ):
+                first -= 1
+            while (
+                last + 1 < before
+                and scores[last + 1, j]
+                and scores[last + 1, j] >= scores[last + 1, next_j]
+            ):
+                last += 1
+
+            stop = stops[j]
+            if (
+                stop.arrival is not None
+                and stop.departure is not None
+                and stop.arrival != stop.departure
+                and not getattr(stop, "actual_arrival_time", None)
+            ):
+                stop.actual_arrival_time = locations[first]["datetime"]
+            stop.actual_departure_time = locations[last]["datetime"]
 
     @staticmethod
     def trip_from_siri(instance):
@@ -454,40 +516,7 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
                     }
                     for x, y, timestamp in decode_time_aware_polyline(polyline)
                 ]
-                for i, location in enumerate(locations):
-                    previous = (
-                        locations[i - 1]["coordinates"]
-                        if i > 0
-                        else location["coordinates"]
-                    )
-                    following = (
-                        locations[i + 1]["coordinates"]
-                        if i + 1 < len(locations)
-                        else location["coordinates"]
-                    )
-                    location["direction"] = calculate_bearing(previous, following)
-
-            filtered = []
-            stationary = False
-            previous = None
-            previous_coords = None
-            for location in locations:
-                coords = location["coordinates"]
-                if previous_coords:
-                    dx = coords[0] - previous_coords[0]
-                    dy = coords[1] - previous_coords[1]
-                    if dx * dx + dy * dy < 2.5e-7:  # 0.0005 degrees squared
-                        stationary = True
-                    elif stationary:
-                        filtered.append(previous)
-                        stationary = False
-                if not stationary:
-                    filtered.append(location)
-                    previous_coords = coords
-                previous = location
-            if stationary:
-                filtered.append(location)
-            locations = filtered
+                self.add_directions(locations)
 
             extra_data["time_aware_polyline"] = polyline or ""
 
@@ -531,7 +560,9 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
                 self.tfl_arrivals(instance, mvj["VehicleRef"])
 
             if locations:
-                self.set_actual_times(instance.trip.stops, locations)
+                self.set_actual_times(
+                    instance.trip.stops, locations, in_progress=current_trip
+                )
             trip_serializer = serializers.TripSerializer(
                 instance.trip,
                 context={
