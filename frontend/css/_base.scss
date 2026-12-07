@@ -717,8 +717,11 @@ table {
     }
 
     &.is-short + .name {
-        white-space: normal;
         align-content: center;
+
+        > span {
+            display: block;
+        }
     }
 
     &:first-child {
@@ -1447,14 +1450,15 @@ html:has(.map-sidebar) {
 }
 
 .situations {
-    border: 1px solid var(--border-color);
     border-bottom: 0;
     margin: 1em 0;
 
     .situation {
-        border-bottom: 1px solid var(--border-color);
+        border: 1px solid var(--border-color);
         padding: 1em;
         margin: 0;
+        position: relative;
+        margin-bottom: -1px;
 
         p:first-child {
             margin-top: 0;
@@ -1463,6 +1467,12 @@ html:has(.map-sidebar) {
         p:last-child {
             margin-bottom: 0;
         }
+    }
+
+    .situation:open,
+    .situation:has(summary:hover) {
+        border-color: var(--border-color-darker);
+        z-index: 1;
     }
 
     summary {

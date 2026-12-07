@@ -367,7 +367,11 @@ def operator_map(request, slug):
 def operator_debug(request, slug):
     operator = get_object_or_404(Operator, slug=slug)
 
-    services = list(operator.service_set.filter(current=True))
+    services = list(
+        operator.service_set.with_line_names()
+        .order_by("line_names")
+        .filter(current=True)
+    )
 
     # number of scheduled journeys per service per day
     form = forms.DateForm(request.GET)
