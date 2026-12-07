@@ -717,8 +717,11 @@ table {
     }
 
     &.is-short + .name {
-        white-space: normal;
         align-content: center;
+
+        > span {
+            display: block;
+        }
     }
 
     &:first-child {

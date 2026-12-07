@@ -1,3 +1,4 @@
+{% load halves %}
 {% if colours %}
 <style>
 {% for colour in colours %}
@@ -26,7 +27,7 @@
                 {% endif %}
             {% endfor %}
             {% if service.line_brand %}
-                <strong class="name{% if service.colour_id %} colour colour-{{ service.colour_id }}{% endif %}">{{ service.line_brand }}</strong>
+                <strong class="name{% if service.colour_id %} colour colour-{{ service.colour_id }}{% endif %}">{{ service.line_brand|halves }}</strong>
             {% endif %}
             </span>
             <span class="description">

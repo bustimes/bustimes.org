@@ -6,6 +6,7 @@ from django.utils.safestring import mark_safe
 from jinja2 import Environment, nodes
 from jinja2.ext import Extension
 
+from busstops.templatetags.halves import halves
 from busstops.templatetags.urlise import urlise
 from vehicles.context_processors import _liveries_css_version
 
@@ -74,6 +75,7 @@ def environment(**options):
             "url": reverse,
             "liveries_css_version": _liveries_css_version,
             "urlise": urlise,
+            "halves": halves,
             "linebreaksbr": mark_safe(linebreaksbr),
             "linebreaks": mark_safe(linebreaks),
         }
