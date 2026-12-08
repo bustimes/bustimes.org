@@ -57,6 +57,7 @@ export const Route = React.memo(function Route({
         order.includes("stops-highlighted") &&
         order[order.length - 1] !== "stops-highlighted"
       ) {
+        m.moveLayer("stops-circle-highlighted");
         m.moveLayer("stops-highlighted");
       }
     };
@@ -103,9 +104,16 @@ export const Route = React.memo(function Route({
   const circleStyle = routeStopCircleStyle(
     darkMode,
   ) as CircleLayerSpecification;
-  circleStyle.paint = {
-    ...circleStyle.paint,
-    "circle-radius": ["case", highlighted, 5, 3],
+
+  const highlightedCircleStyle: LayerProps = {
+    ...circleStyle,
+    id: "stops-circle-highlighted",
+    paint: {
+      ...circleStyle.paint,
+      "circle-radius": 5,
+      "circle-opacity": ["case", highlighted, 1, 0],
+      "circle-stroke-opacity": ["case", highlighted, 1, 0],
+    },
   };
 
   const routeStyle: LayerProps = {
@@ -217,6 +225,7 @@ export const Route = React.memo(function Route({
       <Source type="geojson" id={sourceId} promoteId="url" data={stops}>
         <Layer {...circleStyle} />
         <Layer {...stopsStyle} />
+        <Layer {...highlightedCircleStyle} />
         <Layer {...highlightedStopsStyle} />
       </Source>
     </React.Fragment>

@@ -1500,7 +1500,7 @@ export default function BigMap(
           ) : null}
 
           {props.mode === MapMode.Journey && journeyLocations.length ? (
-            <Locations locations={journeyLocations} />
+            <Locations key={journey?.id} locations={journeyLocations} />
           ) : null}
 
           {vehicles ? (
