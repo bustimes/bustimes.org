@@ -2,6 +2,7 @@ from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
+import time_machine
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from vcr import use_cassette
@@ -9,7 +10,7 @@ from vcr import use_cassette
 from busstops.models import DataSource, Operator, Region, Service
 
 from ...models import Route, TimetableDataSource, Version
-from ..commands.import_passenger import archive_old_versions
+from ..commands.import_passenger import archive_old_versions, is_superseded
 
 
 class ImportPassengerTest(TestCase):
@@ -19,6 +20,7 @@ class ImportPassengerTest(TestCase):
         Operator.objects.create(noc="BLUS", region=sw, name="Bluestar")
         Operator.objects.create(noc="UNIL", region=sw, name="Unilink")
 
+    @time_machine.travel("2022-03-24")
     def test_import(self):
         fixtures_dir = Path(__file__).resolve().parent / "fixtures"
         TimetableDataSource.objects.create(
@@ -69,6 +71,45 @@ class ImportPassengerTest(TestCase):
             source.credit(route),
             """<a href="https://data.discoverpassenger.com/operator/unilink" rel="nofollow">Unilink</a>"""
             + """, <time datetime="2022-05-20">20 May 2022</time>""",
+        )
+
+    def test_is_superseded(self):
+        today = date(2026, 12, 8)
+
+        def superseded(*listings):
+            listings = [
+                (date.fromisoformat(start), date.fromisoformat(end), None)
+                for start, end in listings
+            ]
+            return [is_superseded(i, listings, today) for i in range(len(listings))]
+
+        # Red Group - same start date, newest first
+        self.assertEqual(
+            superseded(
+                ("2021-09-02", "2028-12-02"),
+                ("2021-09-02", "2028-12-01"),
+                ("2021-09-02", "2028-09-05"),
+            ),
+            [False, True, True],
+        )
+        # Borders Buses - later start date
+        self.assertEqual(
+            superseded(
+                ("2026-11-24", "2027-11-27"),
+                ("2026-11-14", "2027-11-16"),
+                ("2026-10-05", "2027-10-12"),
+            ),
+            [False, True, True],
+        )
+        # newer version hasn't started yet, or ends sooner
+        self.assertEqual(
+            superseded(
+                ("2026-12-20", "2027-11-10"),
+                ("2026-12-01", "2027-12-01"),
+                ("2026-11-29", "2027-10-16"),
+                ("2026-12-11", "2026-12-11"),
+            ),
+            [False, False, True, False],
         )
 
     def test_archive_old_versions(self):

@@ -27,7 +27,7 @@ from .import_bod_timetables import (
 )
 
 
-def get_version(source, dates, url):
+def get_version(source, start_date, end_date, url):
     filename = os.path.basename(urlparse(url).path)
     path = os.path.join(settings.DATA_DIR, filename)
 
@@ -42,8 +42,8 @@ def get_version(source, dates, url):
 
     return Version.objects.update_or_create(
         {
-            "start_date": dates[0],
-            "end_date": date.fromisoformat(dates[1]) - timedelta(days=1),
+            "start_date": start_date,
+            "end_date": end_date,
             "url": url,
         },
         source=source,
@@ -51,8 +51,21 @@ def get_version(source, dates, url):
     )
 
 
+def is_superseded(i, listings, today):
+    """a version that's started is used instead of any older one it outlasts
+    (see Route.objects.active_on - listings are newest first)
+    """
+    start_date, end_date, _ = listings[i]
+    return any(
+        (start_date < other_start or start_date == other_start and j < i)
+        and other_start <= today
+        and end_date <= other_end
+        for j, (other_start, other_end, _) in enumerate(listings)
+    )
+
+
 def get_versions(session, source):
-    versions = []
+    listings = []
     try:
         response = session.get(source.url, timeout=61)
     except requests.RequestException as e:
@@ -82,11 +95,22 @@ def get_versions(session, source):
             assert link.text == "Download TransXChange"
             url = urljoin(response.url, link.attrs["href"])
             assert "/txc" in url
-            versions.append(get_version(source, dates, url))
+            listings.append(
+                (
+                    date.fromisoformat(dates[0]),
+                    date.fromisoformat(dates[1]) - timedelta(days=1),
+                    url,
+                )
+            )
 
             break
 
-    return versions
+    today = timezone.localdate()
+    return [
+        get_version(source, *listing)
+        for i, listing in enumerate(listings)
+        if not is_superseded(i, listings, today)
+    ]
 
 
 def archive_old_versions(source, data_source, current_versions):
