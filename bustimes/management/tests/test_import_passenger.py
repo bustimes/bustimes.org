@@ -48,6 +48,18 @@ class ImportPassengerTest(TestCase):
 
         self.assertFalse(Route.objects.all())
 
+        self.assertEqual(
+            list(
+                Version.objects.order_by("start_date").values_list(
+                    "start_date", "end_date"
+                )
+            ),
+            [
+                (date(2022, 3, 27), date(2022, 4, 23)),
+                (date(2022, 4, 24), date(2022, 6, 18)),
+            ],
+        )
+
         source = DataSource.objects.get()
         route = Route(
             code="gocornwallbus_1653042367.zip/TXC Export 20220520-1013.xml#SER23"

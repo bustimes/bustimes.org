@@ -1,7 +1,7 @@
 """Import timetable data "fresh from the cow" """
 
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 from time import sleep
 from urllib.parse import urljoin, urlparse
 
@@ -43,7 +43,7 @@ def get_version(source, dates, url):
     return Version.objects.update_or_create(
         {
             "start_date": dates[0],
-            "end_date": dates[1],
+            "end_date": date.fromisoformat(dates[1]) - timedelta(days=1),
             "url": url,
         },
         source=source,
