@@ -432,6 +432,30 @@ class ActualTimesTest(SimpleTestCase):
             [locations[-1]["datetime"], None, None, None, None, None],
         )
 
+    def test_in_progress_diversion(self):
+        stop_times = [stop_time(0, 52 + 0.003 * i, 0) for i in range(9)]
+        start = datetime(2026, 12, 6, 10, tzinfo=UTC)
+        coordinates = (
+            [[0, 52], [0, 52.003]]
+            + [[0.01, 52 + 0.003 * i] for i in range(2, 7)]
+            + [[0, 52.021], [0, 52.024]]
+        )
+        locations = [
+            {
+                "coordinates": coords,
+                "datetime": start + timedelta(minutes=i),
+                "direction": 0,
+            }
+            for i, coords in enumerate(coordinates)
+        ]
+        VehicleJourneyViewSet.set_actual_times(stop_times, locations, in_progress=True)
+        self.assertEqual(
+            [getattr(stop, "actual_departure_time", None) for stop in stop_times],
+            [locations[0]["datetime"], locations[1]["datetime"]]
+            + [None] * 5
+            + [locations[7]["datetime"], locations[8]["datetime"]],
+        )
+
     def test_latest_journey_terminus_facing_other_way(self):
         stop_times = [
             stop_time(0, 52, 0),

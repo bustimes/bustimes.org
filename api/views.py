@@ -307,9 +307,10 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
 
         if in_progress:
             # skipped lots of stops - maybe a circular route's last stop, while
-            # still at the first
+            # still at the first (not a diversion)
             for n in range(1, len(matches)):
-                if matches[n][0] - matches[n - 1][0] > 4:
+                (prev_j, prev_i), (j, i) = matches[n - 1], matches[n]
+                if j - prev_j > 4 and distances[prev_i : i + 1, prev_j].max() < 500:
                     matches = matches[:n]
                     break
             # facing the wrong way and not yet followed by a match facing the right
