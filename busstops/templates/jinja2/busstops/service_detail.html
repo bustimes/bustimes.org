@@ -73,6 +73,13 @@
     {% endif %}
 </ul>
 
+{% if timetable_change %}
+    <p class="message">
+        Revised timetable starts
+        <a href="?date={{ timetable_change.first_date }}">{{ timetable_change.first_date.strftime("%A %-d %B %Y") }}</a>
+    </p>
+{% endif %}
+
 <div id="timetable">
     {% include 'timetable.html' %}
 </div>

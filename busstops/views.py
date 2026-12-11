@@ -54,7 +54,7 @@ from disruptions.models import Consequence, Situation
 from fares.models import FareTable
 from vehicles.models import Vehicle, VehicleJourney
 from vehicles.utils import CHANNEL_GROUP_PREFIX, get_statuses, redis_client
-from vosa.models import Registration
+from vosa.models import Registration, Variation
 
 from . import forms
 from .models import (
@@ -1223,6 +1223,52 @@ class OperatorDetailView(DetailView):
         return response
 
 
+def get_timetable_change(timetable, registrations):
+    """The first date a registered variation's new timetable runs, if it's been published"""
+    if not timetable.calendars:
+        return
+    variations = Variation.objects.filter(
+        registration__in=registrations,
+        registration_status__in=("Registered", "Variation"),
+        effective_date__gt=timetable.today,
+        effective_date__lte=timetable.today + datetime.timedelta(weeks=8),
+    ).select_related("registration")
+    for variation in variations.order_by("effective_date"):
+        routes = [
+            route
+            for route in timetable.routes
+            if route.registration_id == variation.registration_id
+            and route.start_date
+            # e.g. a weekend start for a Monday change, but not a Friday start
+            and -2 <= (route.start_date - variation.effective_date).days <= 3
+            # not a short-lived Christmas timetable etc
+            and (
+                not route.end_date
+                or (route.end_date - variation.effective_date).days >= 28
+            )
+        ]
+        if not routes:
+            continue
+        calendar_ids = set(
+            Trip.objects.filter(route__in=routes).values_list("calendar", flat=True)
+        )
+        calendars = [c for c in timetable.calendars if c.id in calendar_ids]
+        start_date = max(
+            variation.effective_date, min(route.start_date for route in routes)
+        )
+        # e.g. effective on a Sunday, but only runs on Mondays
+        variation.first_date = next(
+            (
+                date
+                for date in (start_date + datetime.timedelta(days=i) for i in range(14))
+                if any(calendar.allows(date) for calendar in calendars)
+            ),
+            None,
+        )
+        if variation.first_date:
+            return variation
+
+
 class ServiceDetailView(DetailView):
     "A service and the stops it stops at"
 
@@ -1398,9 +1444,15 @@ class ServiceDetailView(DetailView):
                 ):
                     return {"redirect_to": self.object}
 
-            context["registrations"] = Registration.objects.filter(
-                Exists(self.object.route_set.filter(registration=OuterRef("id")))
+            context["registrations"] = list(
+                Registration.objects.filter(
+                    Exists(self.object.route_set.filter(registration=OuterRef("id")))
+                )
             )
+            if context["registrations"] and context["timetable"]:
+                context["timetable_change"] = get_timetable_change(
+                    context["timetable"], context["registrations"]
+                )
 
         if self.object.tracking and self.object.vehiclejourney_set.exists():
             context["vehicles"] = True
