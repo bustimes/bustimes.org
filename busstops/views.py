@@ -1301,6 +1301,7 @@ class ServiceDetailView(DetailView):
                 tariff__services=self.object,
                 tariff__source__published=True,
             )
+            .exclude(tariff__valid_between__fully_lt=(timezone.now(), None))
             .select_related("tariff", "user_profile", "sales_offer_package")
             .order_by("tariff")
         )

@@ -27,6 +27,7 @@ class DataSet(models.Model):
         "busstops.Operator", blank=True, through="DataSetOperator"
     )
     datetime = models.DateTimeField(null=True, blank=True)
+    sha1 = models.CharField(max_length=40, blank=True, db_index=True)
     published = models.BooleanField(default=False)
 
     def __str__(self):
@@ -79,8 +80,8 @@ class SalesOfferPackage(models.Model):
     code = models.CharField(max_length=255, blank=True)
     name = models.CharField(max_length=255, blank=True)
     description = models.CharField(max_length=255, blank=True)
-    cash = models.BooleanField(default=False)
-    contactless = models.BooleanField(default=False)
+    # {"onBoard": ["cash", "contactlessPaymentCard"], "mobileDevice": ["debitCard"]}
+    payment_methods = models.JSONField(default=dict, blank=True)
 
     def __str__(self):
         return self.name
@@ -130,6 +131,9 @@ class Tariff(models.Model):
     valid_between = DateTimeRangeField(null=True, blank=True)
     type_of_tariff = models.CharField(max_length=19, choices=TypeOfTariff, blank=True)
     access_zones = models.ManyToManyField("FareZone", blank=True)
+    sales_offer_packages = models.ManyToManyField(
+        SalesOfferPackage, blank=True, through="TariffSalesOfferPackage"
+    )
 
     def __str__(self):
         return self.name
@@ -153,6 +157,18 @@ class TariffOperator(models.Model):
     class Meta:
         db_table = "fares_tariff_operators"
         unique_together = ("tariff", "operator")
+
+
+class TariffSalesOfferPackage(models.Model):
+    tariff = models.ForeignKey(
+        Tariff, models.CASCADE, related_name="tariffsalesofferpackage+"
+    )
+    sales_offer_package = models.ForeignKey(
+        SalesOfferPackage, models.CASCADE, related_name="tariffsalesofferpackage+"
+    )
+
+    class Meta:
+        unique_together = ("tariff", "sales_offer_package")
 
 
 class Price(models.Model):
@@ -247,7 +263,8 @@ class FareTable(models.Model):
                 if prices.get((b, a)) != price:
                     return
                 del prices[a, b]
-        has_diagonal = any(a == b for a, b in prices)
+        # only if every stop has a fare to itself, or the columns look misaligned
+        has_diagonal = all((stop, stop) in prices for stop in stops)
 
         ids = [f"fare-table-{self.id}-{i}" for i in range(len(stops))]
         return [
