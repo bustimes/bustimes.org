@@ -1,3 +1,4 @@
+import hashlib
 import io
 import logging
 import xml.etree.ElementTree as ET
@@ -28,13 +29,30 @@ def get_user_profile(element, user_profiles):
         return user_profiles[code], False
 
     return models.UserProfile.objects.get_or_create(
-        {
-            "name": element.findtext("Name"),
-            "min_age": element.findtext("MinimumAge"),
-            "max_age": element.findtext("MaximumAge"),
-        },
         code=code,
+        name=element.findtext("Name"),
+        min_age=element.findtext("MinimumAge"),
+        max_age=element.findtext("MaximumAge"),
     )
+
+
+def get_payment_methods(element):
+    payment_methods = {}
+    for assignment in element.findall("distributionAssignments/DistributionAssignment"):
+        channel = assignment.findtext("DistributionChannelType")
+        if not channel:
+            channel = assignment.find("DistributionChannelRef")
+            if channel is None:
+                continue
+            # "fxc:on_board" -> "onBoard"
+            channel = channel.attrib["ref"].split(":")[-1].split("@")[-1]
+            first, *rest = channel.split("_")
+            channel = first + "".join(word.title() for word in rest)
+        methods = payment_methods.setdefault(channel, [])
+        for method in assignment.findtext("PaymentMethods", "").split():
+            if method not in methods:
+                methods.append(method)
+    return payment_methods
 
 
 def get_sales_offer_package(element):
@@ -42,6 +60,7 @@ def get_sales_offer_package(element):
         code=element.attrib["id"],
         name=element.findtext("Name", ""),
         description=element.findtext("Description", ""),
+        payment_methods=get_payment_methods(element),
     )
 
 
@@ -160,18 +179,23 @@ class Command(BaseCommand):
             user_profiles[user_profile.code] = user_profile
 
         sales_offer_packages = {**self.sales_offer_packages}
+        # those defined in this file, or (Stagecoach) referenced by its fare tables
+        tariff_sales_offer_packages = set()
         for sales_offer_package in element.findall(
             "dataObjects/CompositeFrame/frames/FareFrame/salesOfferPackages/SalesOfferPackage"
         ):
             sales_offer_package, created = get_sales_offer_package(sales_offer_package)
             sales_offer_packages[sales_offer_package.code] = sales_offer_package
+            tariff_sales_offer_packages.add(sales_offer_package)
 
         fare_products = {**self.fare_products}
-        for fare_product in element.findall(
+        fare_product_elements = {}
+        for fare_product_element in element.findall(
             "dataObjects/CompositeFrame/frames/FareFrame/fareProducts/PreassignedFareProduct"
         ):
-            fare_product, created = get_fare_product(fare_product)
+            fare_product, created = get_fare_product(fare_product_element)
             fare_products[fare_product.code] = fare_product
+            fare_product_elements[fare_product.code] = fare_product_element
 
         price_groups = {}
         price_group_prices = {}
@@ -199,6 +223,9 @@ class Command(BaseCommand):
 
         tariffs = {}
         time_intervals = {}
+        fare_structure_element_tariffs = {}
+        tariff_time_intervals = {}
+        distance_matrix_elements = {}
         distance_matrix_element_elements_by_id = {}
         for tariff_element in element.findall(
             "dataObjects/CompositeFrame/frames/FareFrame/tariffs/Tariff"
@@ -233,7 +260,11 @@ class Command(BaseCommand):
                 tariff_element.findtext("validityConditions/ValidBetween/ToDate"),
                 "[]",
             )
-            if valid_between.upper and valid_between.upper < valid_between.lower:
+            if (
+                valid_between.lower
+                and valid_between.upper
+                and valid_between.upper < valid_between.lower
+            ):
                 logger.error(f"{filename} {valid_between}")
                 valid_between = None
 
@@ -248,6 +279,12 @@ class Command(BaseCommand):
                 valid_between=valid_between,
             )
             tariffs[tariff.code] = tariff
+            for fare_structure_element in tariff_element.findall(
+                "fareStructureElements/FareStructureElement"
+            ):
+                fare_structure_element_tariffs[fare_structure_element.attrib["id"]] = (
+                    tariff
+                )
 
             operator_ref = tariff_element.find("OperatorRef")
             if operator_ref is not None:
@@ -278,7 +315,7 @@ class Command(BaseCommand):
                     distance_matrix_element.attrib["id"]
                 ] = (tariff, distance_matrix_element)
 
-            distance_matrix_elements = {}
+            tariff_distance_matrix_elements = []
             if fare_structure_elements is not None:
                 distance_matrix_element_elements = fare_structure_elements.find(
                     "FareStructureElement/distanceMatrixElements"
@@ -309,8 +346,9 @@ class Command(BaseCommand):
                         distance_matrix_elements[distance_matrix_element.code] = (
                             distance_matrix_element
                         )
+                        tariff_distance_matrix_elements.append(distance_matrix_element)
                 models.DistanceMatrixElement.objects.bulk_create(
-                    distance_matrix_elements.values()
+                    tariff_distance_matrix_elements
                 )
 
             if fare_structure_elements is not None:
@@ -322,6 +360,7 @@ class Command(BaseCommand):
 
             time_intervals_element = tariff_element.find("timeIntervals")
             if time_intervals_element is not None:
+                tariff_time_intervals[tariff.code] = []
                 for time_interval in time_intervals_element:
                     time_interval, _ = models.TimeInterval.objects.get_or_create(
                         code=time_interval.attrib["id"],
@@ -329,16 +368,37 @@ class Command(BaseCommand):
                         description=time_interval.findtext("Description", ""),
                     )
                     time_intervals[time_interval.code] = time_interval
+                    tariff_time_intervals[tariff.code].append(time_interval)
 
         for fare_table_element in element.findall(
             "dataObjects/CompositeFrame/frames/FareFrame/fareTables/FareTable"
         ):
             tariff_ref = fare_table_element.find("usedIn/TariffRef")
-            if tariff_ref is None:
-                pass
+            if tariff_ref is not None:
+                tariff = tariffs[tariff_ref.attrib["ref"]]
+            elif len(tariffs) == 1:
+                tariff = next(iter(tariffs.values()))
             else:
-                tariff_ref = tariff_ref.attrib["ref"]
-                tariff = tariffs[tariff_ref]
+                # Stagecoach passes - the product refers to the tariff's fare structure elements
+                tariff = None
+                product_ref = fare_table_element.find(
+                    "pricesFor/PreassignedFareProductRef"
+                )
+                if product_ref is not None and (
+                    product_element := fare_product_elements.get(
+                        product_ref.attrib["ref"]
+                    )
+                ):
+                    for ref in product_element.iter("FareStructureElementRef"):
+                        if tariff := fare_structure_element_tariffs.get(
+                            ref.attrib["ref"]
+                        ):
+                            break
+                if tariff is None:
+                    logger.warning(
+                        f"{filename} {fare_table_element.attrib['id']} no tariff"
+                    )
+                    continue
 
             user_profile_ref = fare_table_element.find("pricesFor/UserProfileRef")
             if user_profile_ref is not None:
@@ -355,6 +415,7 @@ class Command(BaseCommand):
             if sales_offer_package_ref is not None:
                 sales_offer_package_ref = sales_offer_package_ref.attrib["ref"]
                 sales_offer_package = sales_offer_packages[sales_offer_package_ref]
+                tariff_sales_offer_packages.add(sales_offer_package)
             else:
                 sales_offer_package = None
 
@@ -371,6 +432,8 @@ class Command(BaseCommand):
 
             columns_element = fare_table_element.find("columns")
             rows_element = fare_table_element.find("rows")
+            columns = {}
+            rows = {}
 
             if columns_element is not None and rows_element is not None:
                 table, created = models.FareTable.objects.update_or_create(
@@ -387,11 +450,6 @@ class Command(BaseCommand):
 
                 assert created
 
-                if not created:
-                    table.column_set.all().delete()
-                    table.row_set.all().delete()
-
-                columns = {}
                 if columns_element is not None:
                     for column in columns_element:
                         column = models.Column(
@@ -403,7 +461,6 @@ class Command(BaseCommand):
                         columns[column.code] = column
                 models.Column.objects.bulk_create(columns.values())
 
-                rows = {}
                 if rows_element is not None:
                     for row in rows_element:
                         row = models.Row(
@@ -426,12 +483,11 @@ class Command(BaseCommand):
                     ref = price.find("DistanceMatrixElementRef")
                     if ref is None:
                         # a network ticket - just one price, like a 1 month pass
+                        intervals = tariff_time_intervals.get(tariff.code, ())
                         models.Price.objects.create(
                             amount=price.findtext("Amount"),
                             tariff=tariff,
-                            time_interval=next(iter(time_intervals.values()))
-                            if len(time_intervals) == 1
-                            else None,
+                            time_interval=intervals[0] if len(intervals) == 1 else None,
                             user_profile=user_profile,
                             sales_offer_package=sales_offer_package,
                         )
@@ -535,6 +591,7 @@ class Command(BaseCommand):
                 if sales_offer_package_ref is not None:
                     sales_offer_package_ref = sales_offer_package_ref.attrib["ref"]
                     sales_offer_package = sales_offer_packages[sales_offer_package_ref]
+                    tariff_sales_offer_packages.add(sales_offer_package)
                 else:
                     sales_offer_package = None
 
@@ -564,6 +621,14 @@ class Command(BaseCommand):
                                     )
 
             models.Cell.objects.bulk_create(cells)
+
+        models.TariffSalesOfferPackage.objects.bulk_create(
+            models.TariffSalesOfferPackage(
+                tariff=tariff, sales_offer_package=sales_offer_package
+            )
+            for tariff in tariffs.values()
+            for sales_offer_package in tariff_sales_offer_packages
+        )
 
         # Stagecoach has user profiles and sales offer packages defined separately
         if "_COMMON_" in filename:
@@ -646,11 +711,8 @@ class Command(BaseCommand):
             dataset.description = description
             dataset.save()
 
-        if dataset.id:
-            if dataset.datetime == modified:
-                return dataset  # data hasn't changed
-
-            dataset.tariff_set.all().delete()
+        if dataset.datetime == modified:
+            return dataset  # data hasn't changed
 
         logger.info(dataset)
 
@@ -660,7 +722,22 @@ class Command(BaseCommand):
             except IntegrityError:
                 logger.warning(item["noc"])
 
-            response = self.session.get(download_url, stream=True, timeout=61)
+            response = self.session.get(download_url, timeout=61)
+            sha1 = hashlib.sha1(response.content).hexdigest()
+
+            dataset.tariff_set.all().delete()
+
+            if duplicate := (
+                models.DataSet.objects.filter(sha1=sha1).exclude(id=dataset.id).first()
+            ):
+                # some operators publish the same data twice.
+                # don't record a datetime, so if the duplicate is removed this is
+                # imported next time
+                logger.info(f"  same as {duplicate}")
+                dataset.sha1 = ""
+                dataset.datetime = None
+                dataset.save(update_fields=["sha1", "datetime"])
+                return dataset
 
             self.user_profiles = {}
             self.sales_offer_packages = {}
@@ -672,7 +749,7 @@ class Command(BaseCommand):
             ) == "text/xml" or content_type == "application/xml":
                 # maybe not fully RFC 6266 compliant
                 filename = filename_from_content_disposition(response)
-                self.handle_file(dataset, response.raw, filename)
+                self.handle_file(dataset, io.BytesIO(response.content), filename)
             else:
                 assert content_type == "application/zip"
                 try:
@@ -682,7 +759,8 @@ class Command(BaseCommand):
                     return dataset
 
         dataset.datetime = modified
-        dataset.save(update_fields=["datetime"])
+        dataset.sha1 = sha1
+        dataset.save(update_fields=["datetime", "sha1"])
         return dataset
 
     def ticketer(self, noc):
@@ -728,7 +806,7 @@ class Command(BaseCommand):
         return dataset
 
     def bod(self, api_key):
-        datasets = []
+        items = []
         url = f"{self.base_url}/api/v1/fares/dataset/"
         params = {
             "api_key": api_key,
@@ -739,25 +817,24 @@ class Command(BaseCommand):
             response = self.session.get(url, params=params, timeout=61)
 
             data = response.json()
-
-            for item in data["results"]:
-                try:
-                    dataset = self.handle_bods_dataset(item)
-                    if dataset:
-                        datasets.append(dataset.id)
-                except (TypeError, IntegrityError) as e:
-                    print(e)
+            items += data["results"]
 
             url = data["next"]
             params = None
 
-        # remove removed datasets
+        # remove removed datasets first, so a duplicate of one gets imported
         old = models.DataSet.objects.filter(url__startswith=self.base_url).exclude(
-            id__in=datasets
+            url__in=[item["url"].removesuffix("download/") for item in items]
         )
         if old:
             logger.info(f"deleting {old}")
             logger.info(f"deleted {old.delete()}")
+
+        for item in items:
+            try:
+                self.handle_bods_dataset(item)
+            except (TypeError, IntegrityError) as e:
+                print(e)
 
     def handle(self, api_key, **options):
         self.session = requests.Session()

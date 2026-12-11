@@ -1,8 +1,10 @@
 from http import HTTPStatus
 from pathlib import Path
+from unittest.mock import Mock
 
 import time_machine
 from django.core.management import call_command
+from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 from django.test import TestCase
 from vcr import use_cassette
 
@@ -169,18 +171,18 @@ class FaresTest(TestCase):
         base_path = Path(__file__).resolve().parent / "data"
 
         for filename, number in (
-            ("connexions_Harrogate_Coa_16.286Z_IOpbaMX.xml", 42),
-            ("FLDSa0eb4e10_1605250801329.xml", 22),
+            ("connexions_Harrogate_Coa_16.286Z_IOpbaMX.xml", 43),
+            ("FLDSa0eb4e10_1605250801329.xml", 26),
             (
                 "KBUS_FF_ArrivaAdd-on_2Multi_6d7e341a-0680-4397-9b3f-90a290087494_637613495098903655.xml",
-                12,
+                13,
             ),
             (
                 "FECS_23A_Outbound_YPSingle_6764fa3b-4b05-4331-9bea-c7bb90212531_637829447220443476.xml",
-                30,
+                31,
             ),
-            ("LYNX 39 single.xml", 27),
-            ("LYNX Coast.xml", 75),
+            ("LYNX 39 single.xml", 31),
+            ("LYNX Coast.xml", 76),
             ("LYNX Townrider.xml", None),
             (
                 "NADS_103A_Inbound_AdultReturn_aae41d08-15c5-4fef-bf58-e8188410605e_637503825593765582.xml",
@@ -240,6 +242,77 @@ class FaresTest(TestCase):
             str(tariff.valid_between),
             "[2021-07-08 00:00:00+00:00, 2121-07-08 00:00:00+00:00]",
         )
+
+        # payment methods, by distribution channel
+        tariff = Tariff.objects.get(
+            filename="FECS_23A_Outbound_YPSingle_6764fa3b-4b05-4331-9bea-c7bb90212531_637829447220443476.xml"
+        )
+        self.assertEqual(
+            tariff.sales_offer_packages.get().payment_methods,
+            {"onBoard": ["cash", "contactlessPaymentCard"]},
+        )
+        tariff = Tariff.objects.filter(
+            filename="connexions_Harrogate_Coa_16.286Z_IOpbaMX.xml"
+        ).first()
+        self.assertEqual(
+            tariff.sales_offer_packages.first().payment_methods,
+            {
+                "atStop": ["debitCard", "creditCard", "cash"],
+                "onBoard": ["debitCard", "creditCard", "cash"],
+            },
+        )
+        # Stagecoach - sales offer packages defined in the _COMMON_ file
+        tariff = Tariff.objects.get(
+            filename="FX_PI_01_UK_SCTE_LINE_FARE_Line-59t@Outbound_wef-20220208_20220211-0936.xml"
+        )
+        self.assertEqual(tariff.sales_offer_packages.count(), 7)
+        self.assertEqual(
+            tariff.sales_offer_packages.first().payment_methods,
+            {"onBoard": ["cash", "contactlessPaymentCard"]},
+        )
+
+        # Stagecoach - a pass fare table without a TariffRef, linked via its product
+        tariff = Tariff.objects.get(code="Tariff@VIPOneWeekTSDFORWEB")
+        price = tariff.price_set.get()
+        self.assertEqual(str(price), "9.50")
+        self.assertEqual(price.time_interval.name, "1 Week")
+
+    def test_duplicate_dataset(self):
+        filename = "FECS_23A_Outbound_YPSingle_6764fa3b-4b05-4331-9bea-c7bb90212531_637829447220443476.xml"
+        content = (Path(__file__).resolve().parent / "data" / filename).read_bytes()
+
+        command = Command()
+        command.session = Mock()
+        command.session.get.return_value = Mock(
+            content=content,
+            headers={
+                "Content-Type": "application/xml",
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            },
+        )
+
+        def item(dataset_id):
+            return {
+                "url": f"{command.base_url}/fares/dataset/{dataset_id}/download/",
+                "name": f"First_{dataset_id}",
+                "description": "",
+                "modified": "2026-09-22T15:00:00+00:00",
+                "noc": [],
+            }
+
+        with self.assertLogs("fares.management.commands.import_netex_fares"):
+            first = command.handle_bods_dataset(item(1))
+            second = command.handle_bods_dataset(item(2))
+        self.assertEqual(first.tariff_set.count(), 1)
+        self.assertEqual(second.tariff_set.count(), 0)
+        self.assertIsNone(second.datetime)
+
+        # the first is removed, so the second is imported
+        first.delete()
+        with self.assertLogs("fares.management.commands.import_netex_fares"):
+            second = command.handle_bods_dataset(item(2))
+        self.assertEqual(second.tariff_set.count(), 1)
+        self.assertIsNotNone(second.datetime)
 
 
 class StagecoachTest(TestCase):
@@ -301,6 +374,12 @@ class StagecoachTest(TestCase):
             response,
             f'<th id="fare-table-{table.id}-3" colspan="1">Montrose Vetco Gray</th>',
         )
+
+        # expired
+        tariff.valid_between = DateTimeTZRange("2000-01-01", "2001-01-01", "[]")
+        tariff.save(update_fields=["valid_between"])
+        response = self.client.get(f"{service.get_absolute_url()}/fares")
+        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
 
     def test_network_ticket(self):
         command = Command()
@@ -411,6 +490,32 @@ class FareTableRowOrderTest(TestCase):
         cells[2, 0].save()
         del table.staircase
         self.assertIsNone(table.staircase)
+
+    def test_staircase_some_same_stop_fares(self):
+        dataset = DataSet.objects.create(name="test")
+        tariff = Tariff.objects.create(source=dataset, code="t", name="t", filename="t")
+        table = FareTable.objects.create(tariff=tariff, code="t", name="t")
+        stops = ("Harlow", "Hertford", "Ware")
+        rows = [
+            Row.objects.create(table=table, name=name, order=i)
+            for i, name in enumerate(stops)
+        ]
+        columns = [
+            Column.objects.create(table=table, name=name, order=i)
+            for i, name in enumerate(stops)
+        ]
+        price = Price.objects.create(amount="2.00")
+        for row, column in ((0, 0), (0, 1), (0, 2), (1, 2)):
+            Cell.objects.create(row=rows[row], column=columns[column], price=price)
+
+        # no column for the one stop with a fare to itself
+        self.assertEqual(
+            [
+                [cell["price"] and str(cell["price"]) for cell in stop["cells"]]
+                for stop in table.staircase
+            ],
+            [[], ["2.00"], ["2.00", "2.00"]],
+        )
 
 
 class DeleteUnusedPricesTest(TestCase):

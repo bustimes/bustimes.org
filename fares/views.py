@@ -3,6 +3,7 @@ import re
 from django.db.models import Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
 from django.views.generic.detail import DetailView
 
 from busstops.models import Service
@@ -108,7 +109,11 @@ def service_fares(request, slug):
         "fare", "origin", "destination"
     )
 
-    tariffs = Tariff.objects.filter(services=service).order_by("name", "valid_between")
+    tariffs = (
+        Tariff.objects.filter(services=service)
+        .exclude(valid_between__fully_lt=(timezone.now(), None))
+        .order_by("name", "valid_between")
+    )
 
     tariffs = tariffs.prefetch_related(
         "faretable_set__row_set__cell_set__price",
