@@ -26,7 +26,7 @@ from busstops.models import (
     StopPoint,
 )
 from vehicles.models import Vehicle, VehicleJourney
-from vosa.models import Licence, Registration
+from vosa.models import Licence, Registration, Variation
 
 from ...models import (
     BankHoliday,
@@ -454,7 +454,7 @@ class ImportTransXChangeTest(TestCase):
         lic = Licence.objects.create(
             licence_number="PF0007024", discs=0, authorised_discs=0
         )
-        Registration.objects.create(
+        registration = Registration.objects.create(
             licence=lic,
             registration_number="PF0007024/15",
             registered=True,
@@ -487,6 +487,37 @@ class ImportTransXChangeTest(TestCase):
         self.assertContains(
             response, '<li><a href="/registrations/PF0007024/15">PF0007024/15</a>'
         )
+        self.assertNotContains(response, "Timetable changes")
+
+        # route starts Monday 19 April, runs on Tuesdays
+        for variation_number, effective_date, status in (
+            (1, date(2021, 5, 10), "Registered"),  # no timetable data yet
+            (2, date(2021, 4, 22), "Registered"),  # route starts 3 days before
+            (3, date(2021, 4, 20), "Cancelled"),
+        ):
+            Variation.objects.create(
+                registration=registration,
+                variation_number=variation_number,
+                effective_date=effective_date,
+                registration_status=status,
+            )
+        response = self.client.get(service.get_absolute_url())
+        self.assertNotContains(response, "Timetable changes")
+
+        Variation.objects.create(
+            registration=registration,
+            variation_number=4,
+            effective_date=date(2021, 4, 21),  # after the route has started running
+            registration_status="Registered",
+            service_type_other_details="1600 departure advanced to 1545",
+        )
+        response = self.client.get(service.get_absolute_url())
+        self.assertContains(
+            response,
+            'Revised timetable starts <a href="?date=2021-04-27">Tuesday 27 April 2021</a>',
+            html=True,
+        )
+        # self.assertContains(response, "<br>1600 departure advanced to 1545")
 
         response = self.client.get("/registrations/PF0007024/15")
         self.assertContains(response, "Timetables")
