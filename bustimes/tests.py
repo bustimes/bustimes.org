@@ -688,6 +688,16 @@ class BusTimesTest(TestCase):
             active_routes(routes, date(2024, 6, 1)), [future_route]
         )
 
+        # a lower revision in a newer version still applies (SNDR 46)
+        future_route.revision_number = 0
+        future_route.save(update_fields=["revision_number"])
+        Route.objects.filter(id=routes[1].id).update(
+            service=future_route.service, revision_number=3, start_date=date(2024, 1, 1)
+        )
+        self.assertQuerySetEqual(
+            active_routes(routes, date(2024, 6, 1)), [future_route]
+        )
+
     def test_garage(self):
         garage = Garage(code="LOW", name="LOWESTOFT TOWN")
         self.assertEqual(str(garage), "Lowestoft Town")
