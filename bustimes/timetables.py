@@ -472,6 +472,17 @@ class Timetable:
             date = max(date, min(start_dates))
 
         end_date = date + datetime.timedelta(days=21)
+        # include the first week of a new timetable,
+        # unless it's ridiculously far away or short-lived
+        new_start_dates = [
+            route.start_date
+            for route in self.routes
+            if route.start_date
+            and route.start_date <= self.today + datetime.timedelta(weeks=8)
+            and (not route.end_date or (route.end_date - route.start_date).days >= 28)
+        ]
+        if new_start_dates:
+            end_date = max(end_date, max(new_start_dates) + datetime.timedelta(days=7))
         end_dates = [route.end_date for route in self.routes]
         if end_dates and all(end_dates):
             end_date = min(

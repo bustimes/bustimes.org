@@ -1223,12 +1223,14 @@ class OperatorDetailView(DetailView):
         return response
 
 
-def get_timetable_change(timetable, registrations):
+def get_timetable_change(timetable):
     """The first date a registered variation's new timetable runs, if it's been published"""
-    if not timetable.calendars:
+    registration_ids = {route.registration_id for route in timetable.routes}
+    registration_ids.discard(None)
+    if not registration_ids or not timetable.calendars:
         return
     variations = Variation.objects.filter(
-        registration__in=registrations,
+        registration__in=registration_ids,
         registration_status__in=("Registered", "Variation"),
         effective_date__gt=timetable.today,
         effective_date__lte=timetable.today + datetime.timedelta(weeks=8),
@@ -1265,7 +1267,9 @@ def get_timetable_change(timetable, registrations):
             ),
             None,
         )
-        if variation.first_date:
+        if variation.first_date and not (
+            timetable.date and timetable.date >= variation.first_date
+        ):
             return variation
 
 
@@ -1450,10 +1454,8 @@ class ServiceDetailView(DetailView):
                     Exists(self.object.route_set.filter(registration=OuterRef("id")))
                 )
             )
-            if context["registrations"] and context["timetable"]:
-                context["timetable_change"] = get_timetable_change(
-                    context["timetable"], context["registrations"]
-                )
+            if context["timetable"]:
+                context["timetable_change"] = get_timetable_change(context["timetable"])
 
         if self.object.tracking and self.object.vehiclejourney_set.exists():
             context["vehicles"] = True
@@ -1645,6 +1647,7 @@ def service_timetable(request, service_id):
     context = {
         "object": service,
         "timetable": timetable,
+        "timetable_change": timetable and get_timetable_change(timetable),
         "related": related_options,
         "form": form,
     }

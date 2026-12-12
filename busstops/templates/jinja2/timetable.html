@@ -1,4 +1,11 @@
 {% if timetable %}
+    {% if timetable_change %}
+        <p class="message">
+            Revised timetable starts
+            <a href="{{ querystring(date=timetable_change.first_date) }}">{{ timetable_change.first_date.strftime("%A %-d %B %Y") }}</a>
+        </p>
+    {% endif %}
+
     <form class="timetable-date" autocomplete="off" onchange="this.submit()">
         {% if timetable.calendar_options %}
             <select name="calendar" aria-label="Date">
@@ -207,7 +214,7 @@
         {% endif %}
 
         {% if timetable.expired %}
-            <p>Try a previous date like <a href="?date={{ timetable.expired }}">{{ timetable.expired.strftime("%A %-d %B %Y") }}</a>?</p>
+            <p>Try a previous date like <a href="{{ querystring(date=timetable.expired) }}">{{ timetable.expired.strftime("%A %-d %B %Y") }}</a>?</p>
         {% endif %}
 
         {% include 'route.html' %}

@@ -519,6 +519,16 @@ class ImportTransXChangeTest(TestCase):
         )
         # self.assertContains(response, "<br>1600 departure advanced to 1545")
 
+        response = self.client.get(
+            f"{service.get_absolute_url()}?date=2021-04-20&service={service.id}:{service.line_name}"
+        )
+        self.assertContains(
+            response,
+            f'<a href="?date=2021-04-27&amp;service={service.id}%3A{service.line_name}">',
+        )
+        response = self.client.get(f"{service.get_absolute_url()}?date=2021-04-27")
+        self.assertNotContains(response, "Revised timetable")
+
         response = self.client.get("/registrations/PF0007024/15")
         self.assertContains(response, "Timetables")
         self.assertContains(response, service.get_absolute_url())

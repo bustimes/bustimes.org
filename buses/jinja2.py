@@ -1,9 +1,10 @@
 from django.core.cache import cache
+from django.template import defaulttags
 from django.template.defaultfilters import linebreaks, linebreaksbr
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.safestring import mark_safe
-from jinja2 import Environment, nodes
+from jinja2 import Environment, nodes, pass_context
 from jinja2.ext import Extension
 
 from busstops.templatetags.halves import halves
@@ -65,6 +66,12 @@ class FragmentCacheExtension(Extension):
         return rv
 
 
+@pass_context
+def querystring(context, *args, **kwargs):
+    """Like Django's {% querystring %} tag"""
+    return defaulttags.querystring(None, *(args or [context["request"].GET]), **kwargs)
+
+
 def environment(**options):
     env = Environment(extensions=[FragmentCacheExtension], **options)
     env.lstrip_blocks = True
@@ -78,6 +85,7 @@ def environment(**options):
             "halves": halves,
             "linebreaksbr": mark_safe(linebreaksbr),
             "linebreaks": mark_safe(linebreaks),
+            "querystring": querystring,
         }
     )
     return env
