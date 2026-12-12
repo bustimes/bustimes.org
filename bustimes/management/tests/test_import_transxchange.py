@@ -515,6 +515,7 @@ class ImportTransXChangeTest(TestCase):
         self.assertContains(
             response,
             'Revised timetable starts <a href="?date=2021-04-27">Tuesday 27 April 2021</a>',
+            html=True,
         )
         # self.assertContains(response, "<br>1600 departure advanced to 1545")
 
