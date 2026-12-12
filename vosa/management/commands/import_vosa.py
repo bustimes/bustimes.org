@@ -165,7 +165,9 @@ class Command(BaseCommand):
 
                 if status in {"New", "Registered", "Variation"}:
                     registration.registered = True
-                elif status in {"Admin Cancelled", "Cancellation", "Cancelled"}:
+                elif status in {"Admin Cancelled", "Cancellation", "Cancelled"} or (
+                    var_no == 0 and status in {"Expired", "Refused", "Withdrawn"}
+                ):
                     registration.registered = False
 
                 registration.start_point = line["start_point"]
