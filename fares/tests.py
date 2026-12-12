@@ -479,11 +479,13 @@ class FareTableRowOrderTest(TestCase):
                 [cell["price"] and str(cell["price"]) for cell in stop["cells"]]
                 for stop in table.staircase
             ],
-            [["1.80"], ["1.80", "1.80"], ["2.40", "1.80", "1.80"]],
+            [[], ["1.80"], ["2.40", "1.80"]],
         )
         self.assertEqual(
-            table.staircase[1]["cells"][1]["headers"], f"fare-table-{table.id}-1"
+            table.staircase[1]["cells"][0]["headers"],
+            f"fare-table-{table.id}-0 fare-table-{table.id}-1",
         )
+        self.assertEqual(str(table.same_stage_price), "1.80")
 
         # different fare in the other direction
         cells[2, 0].price = low
@@ -516,6 +518,7 @@ class FareTableRowOrderTest(TestCase):
             ],
             [[], ["2.00"], ["2.00", "2.00"]],
         )
+        self.assertIsNone(table.same_stage_price)
 
 
 class DeleteUnusedPricesTest(TestCase):

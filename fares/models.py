@@ -215,6 +215,8 @@ class FareTable(models.Model):
         if len(cols) == len(rows) and cols[1:] == rows[:-1]:
             return True
 
+    same_stage_price = None
+
     @cached_property
     def staircase(self):
         """Each stop once on the diagonal, heading both its column (fares from)
@@ -263,8 +265,15 @@ class FareTable(models.Model):
                 if prices.get((b, a)) != price:
                     return
                 del prices[a, b]
-        # only if every stop has a fare to itself, or the columns look misaligned
-        has_diagonal = all((stop, stop) in prices for stop in stops)
+        # fares within a stage aren't shown in the staircase (they'd look misaligned),
+        # but if they're all the same, say so once
+        same_stage_prices = {
+            prices[stop, stop].amount for stop in stops if (stop, stop) in prices
+        }
+        if len(same_stage_prices) == 1 and all(
+            (stop, stop) in prices for stop in stops
+        ):
+            self.same_stage_price = prices[stops[0], stops[0]]
 
         ids = [f"fare-table-{self.id}-{i}" for i in range(len(stops))]
         return [
@@ -275,9 +284,9 @@ class FareTable(models.Model):
                 "cells": [
                     {
                         "price": prices.get((stops[j], stop)),
-                        "headers": f"{ids[j]} {ids[i]}" if j < i else ids[i],
+                        "headers": f"{ids[j]} {ids[i]}",
                     }
-                    for j in range(i + 1 if has_diagonal else i)
+                    for j in range(i)
                 ],
             }
             for i, stop in enumerate(stops)
