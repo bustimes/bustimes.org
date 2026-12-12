@@ -1093,7 +1093,7 @@ class Command(BaseCommand):
                         summary=element.findtext("Description"),
                     )
                 )
-            elif bank_holiday_name != "HolidaysOnly":
+            else:
                 yield self.get_bank_holiday(bank_holiday_name)
 
     def get_calendar(self, operating_profile, operating_period):
