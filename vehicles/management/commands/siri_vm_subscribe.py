@@ -3,12 +3,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import requests
-from django.core.cache import cache
 from django.core.management.base import BaseCommand
 from requests_toolbelt.adapters.source import SourceAddressAdapter
 from xmltodict import unparse
 
 from ...models import SiriSubscription
+from ...utils import get_statuses
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +34,17 @@ class Command(BaseCommand):
 
         now = datetime.now(UTC)
         if not terminate:
-            if stats := cache.get(subscription.get_status_key()):
-                if (now - stats[-1][0]) < timedelta(minutes=5):
+            # heartbeats arrive every 5m10s or so
+            if stats := get_statuses(subscription.get_status_key()):
+                if (now - stats[-1][0]) < timedelta(minutes=6):
                     return
             else:
-                logger.info("no %s history, subscribing", subscription)
+                logger.info("no %s history", subscription)
+
+            # source.datetime = when we last subscribed
+            source = subscription.source
+            if source.datetime and (now - source.datetime) < timedelta(hours=1):
+                return
 
         if subscription.username and subscription.password:
             auth = requests.auth.HTTPBasicAuth(
@@ -108,6 +114,9 @@ class Command(BaseCommand):
                 }
             }
         )
+
+        source.datetime = now
+        source.save(update_fields=["datetime"])
 
         logger.info(data)
         res = session.post(

@@ -8,7 +8,6 @@ import sentry_sdk
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.db.models import Count, Q
 from django.utils import timezone
@@ -27,7 +26,7 @@ from .models import (
     VehicleLocationHistory,
 )
 from .time_aware_polyline import decode_time_aware_polyline
-from .utils import archive_avl_data, redis_client
+from .utils import append_status, archive_avl_data, redis_client
 
 
 @functools.cache
@@ -92,10 +91,8 @@ def handle_siri_post(uuid, data: dict):
             timestamp.strftime("%Y-%m-%d_%H%M%S.json"),
         )
 
-    # stats for last 50 updates:
-    key = subscription.get_status_key()
-    stats = cache.get(key, [])
-    stats.append(
+    append_status(
+        subscription.get_status_key(),
         import_bod_avl.Status(
             now,
             timestamp,
@@ -103,10 +100,8 @@ def handle_siri_post(uuid, data: dict):
             total_items,
             len(changed_items) + len(changed_journey_items),
             (timezone.now() - now).total_seconds(),
-        )
+        ),
     )
-    stats = stats[-50:]
-    cache.set(key, stats, 800)
 
 
 @db_task()

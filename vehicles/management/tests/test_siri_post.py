@@ -52,7 +52,7 @@ class SiriPostTest(TestCase):
             ),
         ):
             with mock.patch(
-                "vehicles.management.commands.siri_vm_subscribe.cache.get",
+                "vehicles.management.commands.siri_vm_subscribe.get_statuses",
                 return_value=[[datetime(2023, 12, 15, 8, 20, tzinfo=UTC)]],
             ):
                 call_command(
@@ -62,6 +62,18 @@ class SiriPostTest(TestCase):
                     "Transport for Wales",
                 )
 
+            call_command(
+                "siri_vm_subscribe",
+                "",
+                "http://example.com",
+                "Transport for Wales",
+            )
+            source = DataSource.objects.get(name="Transport for Whales")
+            self.assertEqual(
+                source.datetime, datetime(2023, 12, 15, 8, 24, 5, tzinfo=UTC)
+            )
+
+            # subscribed less than an hour ago, so doesn't resubscribe
             call_command(
                 "siri_vm_subscribe",
                 "",
