@@ -2,7 +2,6 @@ import contextlib
 
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
-from django.core.cache import cache
 from django.db import IntegrityError
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Collate
@@ -16,6 +15,7 @@ from buses.admin_utils import M2MThroughMixin
 from bustimes.admin import log_change
 
 from . import models
+from .utils import get_statuses
 
 UserModel = get_user_model()
 
@@ -590,7 +590,7 @@ class SiriSubscriptionAdmin(admin.ModelAdmin):
         return fields
 
     def status(self, obj):
-        return cache.get(obj.get_status_key())
+        return get_statuses(obj.get_status_key())
 
 
 admin.site.register(models.VehicleFeature)
