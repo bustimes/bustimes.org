@@ -868,8 +868,13 @@ class ImportTransXChangeTest(TestCase):
         self.assertEqual(get_headsign(journey()), "Grays Bus Station")
         self.assertEqual(get_headsign(journey(None, " ", None)), "Grays Bus Station")
         self.assertEqual(get_headsign(journey("Cove", "Cove", "Cove")), "Cove")
+        self.assertEqual(get_headsign(journey("Cove", "Cove", None)), "Cove")
         self.assertEqual(
-            get_headsign(journey("City Centre", "Southampton")), "Grays Bus Station"
+            get_headsign(journey(None, "City Centre", None, None)), "Grays Bus Station"
+        )
+        self.assertEqual(
+            get_headsign(journey("City Centre", "Southampton", "Southampton")),
+            "Grays Bus Station",
         )
 
     @time_machine.travel("2018-09-24")

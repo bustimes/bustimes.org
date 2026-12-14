@@ -506,24 +506,27 @@ def get_times(journey, departure_time_is_departure: bool):
         yield cell
 
 
-def get_dynamic_destination_displays(journey_pattern):
-    if not hasattr(journey_pattern, "dynamic_destination_displays"):
-        journey_pattern.dynamic_destination_displays = {
-            stop_usage.dynamic_destination_display.strip()
+def get_dynamic_destination_display(journey_pattern):
+    # only if the same at every stop (bar the last), so what's actually on the blind
+    if not hasattr(journey_pattern, "uniform_dynamic_destination_display"):
+        stop_usages = [
+            stop_usage
             for timing_link in journey_pattern.get_timinglinks()
             for stop_usage in (timing_link.origin, timing_link.destination)
-            if stop_usage.dynamic_destination_display
-            and stop_usage.dynamic_destination_display.strip()
+        ][:-1]
+        displays = {
+            (stop_usage.dynamic_destination_display or "").strip()
+            for stop_usage in stop_usages
         }
-    return journey_pattern.dynamic_destination_displays
+        journey_pattern.uniform_dynamic_destination_display = (
+            displays.pop() or None if len(displays) == 1 else None
+        )
+    return journey_pattern.uniform_dynamic_destination_display
 
 
 def get_headsign(journey):
-    dynamic = get_dynamic_destination_displays(journey.journey_pattern)
-    if len(dynamic) == 1:
-        # same all the way, so what's actually on the blind
-        headsign = next(iter(dynamic))
-    else:
+    headsign = get_dynamic_destination_display(journey.journey_pattern)
+    if not headsign:
         headsign = (
             journey.destination_display or journey.journey_pattern.destination_display
         )
