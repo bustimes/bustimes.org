@@ -1331,8 +1331,12 @@ def siri_get(request, **kwargs):
     last_post = cache.get(last_post_key)
 
     content_type = last_post["headers"].get("content-type")
-    if content_type not in ("application/json", "application/xml", "text/xml"):
-        content_type = "text_plain"
+    if content_type not in (
+        "application/json",
+        "text/xml",
+        "application/xml; charset=UTF-8",
+    ):
+        content_type = "text/plain"
 
     return HttpResponse(last_post["body"], content_type=content_type)
 
