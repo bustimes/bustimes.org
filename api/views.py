@@ -593,6 +593,7 @@ class VehicleJourneyViewSet(viewsets.ReadOnlyModelViewSet):
                 context={
                     "date": instance.date,
                     "tzinfo": tzinfo,
+                    "service_id": instance.service_id,
                 },
             )
 

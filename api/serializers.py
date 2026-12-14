@@ -216,13 +216,10 @@ class TripSerializer(serializers.ModelSerializer):
         date = self.context.get("date")
         tzinfo = self.context.get("tzinfo")
 
-        if obj.route and obj.route.service:
-            route_links = get_route_link_geometries(
-                obj.route.service_id,
-                pairwise(stop_time.stop_id for stop_time in obj.stops),
-            )
-        else:
-            route_links = {}
+        route_links = get_route_link_geometries(
+            obj.route and obj.route.service_id or self.context.get("service_id"),
+            pairwise(stop_time.stop_id for stop_time in obj.stops),
+        )
         previous_stop_id = None
         times = []
 
