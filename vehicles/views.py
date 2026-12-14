@@ -814,8 +814,12 @@ def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
 
     # "Track this bus" button
     if vehicle and vehicle.latest_journey_id:
-        if redis_client and redis_client.get(f"vehicle{vehicle.id}"):
-            context["tracking"] = f"/map#journey={vehicle.latest_journey_id}"
+        if (
+            redis_client
+            and (location := redis_client.get(f"vehicle{vehicle.id}"))
+            and (journey_id := decode(location).get("journey_id"))
+        ):
+            context["tracking"] = f"/map#journey={journey_id}"
 
         predictions = None
         last_trip = None
