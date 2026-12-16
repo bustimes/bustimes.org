@@ -124,7 +124,7 @@ SECURE_REDIRECT_EXEMPT = [r"^version$"]
 
 SECURE_CSP = {
     "upgrade-insecure-requests": not DEBUG,
-    "object-src": [CSP.NONE],
+    "object-src": [CSP.SELF],
     "base-uri": [CSP.NONE],
 }
 
