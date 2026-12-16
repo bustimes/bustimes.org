@@ -1,6 +1,7 @@
 import csv
 import logging
 from datetime import datetime
+from itertools import chain
 
 from django.conf import settings
 from django.core.management import BaseCommand
@@ -81,24 +82,29 @@ class Command(BaseCommand):
 
         variations = self.get_existing_variations(region)
 
-        vars_to_update = []
+        vars_to_update = set()
         vars_to_create = []
 
         reg_no = None
         var_no = None
+        max_var_nos = {}
         # cardinals = set()
 
-        for line in self.get_rows(f"Bus_Variation_{region}.csv"):
+        registered_only = {
+            line["Reg_No"] for line in self.get_rows(f"Bus_RegisteredOnly_{region}.csv")
+        }
+
+        # the RegisteredOnly file is updated more often, and may contain registrations
+        # (or newer variations) not yet in the Variation file
+        for line in chain(
+            self.get_rows(f"Bus_Variation_{region}.csv"),
+            self.get_rows(f"Bus_RegisteredOnly_{region}.csv"),
+        ):
             prev_reg_no = reg_no
             prev_var_no = var_no
 
             reg_no = line["Reg_No"]
             var_no = int(line["Variation Number"])
-
-            if reg_no != prev_reg_no:
-                max_var_no = var_no
-            else:
-                max_var_no = max(var_no, max_var_no)
 
             lic_no = line["Lic_No"]
 
@@ -147,6 +153,8 @@ class Command(BaseCommand):
                 assert parts[0] == parts[1]
                 reg_no = f"{parts[1]}/{parts[2]}"
 
+            max_var_nos[reg_no] = max(var_no, max_var_nos.get(reg_no, var_no))
+
             if reg_no in regs:
                 registration = regs[reg_no]
                 if registration.id and registration not in regs_to_update:
@@ -159,7 +167,7 @@ class Command(BaseCommand):
                 regs[reg_no] = registration
             registration.licence = licence
 
-            if prev_reg_no != reg_no or var_no >= max_var_no:
+            if var_no >= max_var_nos[reg_no]:
                 status = line["Registration Status"]
                 registration.registration_status = status
 
@@ -221,7 +229,8 @@ class Command(BaseCommand):
                 if reg_no in variations:
                     if var_no in variations[reg_no]:
                         variation = variations[reg_no][var_no]
-                        vars_to_update.append(variation)
+                        if variation.id:
+                            vars_to_update.add(variation)
                     else:
                         variations[reg_no][var_no] = variation
                         vars_to_create.append(variation)
@@ -239,12 +248,13 @@ class Command(BaseCommand):
                 variation.publication_text = line["Pub_Text"]
                 variation.short_notice = line["Short Notice"]
 
-        # if a registration is in this file, it is current, not cancelled/expired
-        for line in self.get_rows(f"Bus_RegisteredOnly_{region}.csv"):
-            reg_no = line["Reg_No"]
-            reg = regs[reg_no]
-            reg.registration_status = line["Registration Status"]
-            reg.registered = True
+        # e.g. if the latest variation was temporary and has been admin cancelled.
+        # but RegisteredOnly ignores cancellations,
+        # and omits some current registrations
+        for reg_no in registered_only:
+            registration = regs[reg_no]
+            if registration.registration_status not in {"Cancellation", "Cancelled"}:
+                registration.registered = True
 
         Licence.objects.bulk_update(
             lics_to_update,

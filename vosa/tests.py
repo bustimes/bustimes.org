@@ -130,9 +130,25 @@ Simonds Countrylink""",
             ).exists()
         )
 
+        # in RegisteredOnly file but not (yet) in Variation file
+        reg = Registration.objects.get(registration_number="PF1134589/14")
+        self.assertTrue(reg.registered)
+        self.assertEqual(reg.licence.name, "STAR CABS LTD")
+        self.assertEqual(str(reg.variation_set.get().effective_date), "2027-03-31")
+
+        # latest variation was a temporary one, admin cancelled
+        reg = Registration.objects.get(registration_number="PF0001449/17")
+        self.assertEqual(reg.registration_status, "Admin Cancelled")
+        self.assertTrue(reg.registered)
+
+        # cancelled, but RegisteredOnly still has the variation before
+        reg = Registration.objects.get(registration_number="PF0000705/15")
+        self.assertEqual(reg.registration_status, "Cancelled")
+        self.assertFalse(reg.registered)
+
         # admin
         self.client.force_login(self.user)
         response = self.client.get("/admin/vosa/licence/")
         self.assertContains(response, ">AINS<")
 
-        self.assertEqual(Licence.objects.count(), 4)
+        self.assertEqual(Licence.objects.count(), 6)
