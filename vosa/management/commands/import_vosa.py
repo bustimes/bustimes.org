@@ -153,7 +153,16 @@ class Command(BaseCommand):
                 assert parts[0] == parts[1]
                 reg_no = f"{parts[1]}/{parts[2]}"
 
-            max_var_nos[reg_no] = max(var_no, max_var_nos.get(reg_no, var_no))
+            status = line["Registration Status"]
+
+            # a withdrawn/refused variation never took effect,
+            # so the registration's status is that of the variation before
+            if var_no and status in {"Withdrawn", "Refused"}:
+                is_latest = reg_no not in max_var_nos
+            else:
+                is_latest = var_no >= max_var_nos.get(reg_no, var_no)
+                if is_latest:
+                    max_var_nos[reg_no] = var_no
 
             if reg_no in regs:
                 registration = regs[reg_no]
@@ -167,8 +176,7 @@ class Command(BaseCommand):
                 regs[reg_no] = registration
             registration.licence = licence
 
-            if var_no >= max_var_nos[reg_no]:
-                status = line["Registration Status"]
+            if is_latest:
                 registration.registration_status = status
 
                 if status in {"New", "Registered", "Variation"}:

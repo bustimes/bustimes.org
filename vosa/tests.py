@@ -146,9 +146,14 @@ Simonds Countrylink""",
         self.assertEqual(reg.registration_status, "Cancelled")
         self.assertFalse(reg.registered)
 
+        # admin cancelled, then a later variation withdrawn (rows in odd order)
+        reg = Registration.objects.get(registration_number="PD0000738/77")
+        self.assertEqual(reg.registration_status, "Admin Cancelled")
+        self.assertFalse(reg.registered)
+
         # admin
         self.client.force_login(self.user)
         response = self.client.get("/admin/vosa/licence/")
         self.assertContains(response, ">AINS<")
 
-        self.assertEqual(Licence.objects.count(), 6)
+        self.assertEqual(Licence.objects.count(), 7)
