@@ -82,13 +82,13 @@ class BusTimesTest(TestCase):
         )
         calendar.bank_holiday_exclusions = [date(2021, 1, 5)]
         self.assertEqual(
-            "Tuesdays and Wednesdays (not bank holidays)",
+            "Tuesdays and Wednesdays (not 5 January)",
             calendar.describe_for_timetable(),
         )
         calendar.bank_holiday_inclusions = [date(2021, 1, 2)]
         calendar.bank_holiday_exclusions = []
         self.assertEqual(
-            "Tuesdays and Wednesdays and bank holidays from Wednesday 5 February 2020",
+            "Tuesdays and Wednesdays (and Saturday 2 January) from Wednesday 5 February 2020",
             calendar.describe_for_timetable(date(2020, 1, 1)),
         )
 
@@ -106,11 +106,11 @@ class BusTimesTest(TestCase):
             2022, 6, 12
         )  # a Sunday – won't actually operate til Saturday...
         self.assertEqual(
-            "Saturdays and bank holidays from Saturday 18 June 2022",
+            "Saturdays from Saturday 18 June 2022",
             calendar.describe_for_timetable(date(2022, 6, 10)),
         )
         self.assertEqual(
-            "Saturdays and bank holidays",  # (from this Saturday, no need to specify)
+            "Saturdays",  # (from this Saturday, no need to specify)
             calendar.describe_for_timetable(date(2022, 6, 16)),
         )
 

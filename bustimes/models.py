@@ -510,13 +510,15 @@ class Calendar(models.Model):
 
         description = str(self)
 
-        if self.bank_holiday_inclusions and not self.bank_holiday_exclusions:
-            description = f"{description} and bank holidays"
-        elif self.bank_holiday_exclusions and not self.bank_holiday_inclusions:
-            for date in self.bank_holiday_exclusions:
-                if getattr(self, f"{date:%a}".lower()):
-                    description = f"{description} (not bank holidays)"
-                    break
+        for date in self.bank_holiday_inclusions:
+            if getattr(self, f"{date:%a}".lower()) == False:
+                # would not normally operate on day of the week
+                description = f"{description} (and {date:%A %-d %B})"
+
+        for date in self.bank_holiday_exclusions:
+            if getattr(self, f"{date:%a}".lower()):
+                # would normally operate on day of the week
+                description = f"{description} (not {date:%-d %B})"
 
         if not today:
             today = localdate()
