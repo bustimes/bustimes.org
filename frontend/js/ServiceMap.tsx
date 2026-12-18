@@ -205,7 +205,11 @@ export default function ServiceMap({ serviceId, buttonText }: ServiceMapProps) {
           return {
             ...vehicle,
             ...item,
-            service: vehicle.service && { ...vehicle.service, ...item.service },
+            service:
+              vehicle.service &&
+              (item.journey_id === vehicle.journey_id
+                ? vehicle.service
+                : { ...vehicle.service, ...item.service }),
           };
         });
         setVehicles(current);
