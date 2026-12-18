@@ -68,7 +68,7 @@ accessories:
     image: otel/opentelemetry-collector-contrib:0.159.0
     roles:
       - web
-    port: 9394:9394
+    port: 0.0.0.0:9394:9394
     files:
       - config/otel-collector.yaml:/etc/otelcol-contrib/config.yaml
     volumes:
@@ -149,7 +149,7 @@ accessories:
   tileserver:
     image: maptiler/tileserver-gl-light
     host: 10.131.240.96
-    port: 80:8080
+    port: 0.0.0.0:80:8080
     volumes:
       - /root/data:/data
 
@@ -179,6 +179,8 @@ proxy:
     responses: false
   run:
     metrics_port: 9091
+    options:
+      env: KAMAL_PROXY_IDLE_TIMEOUT=960s
   logging:
     request_headers:
       - Referer
