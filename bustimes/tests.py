@@ -85,6 +85,18 @@ class BusTimesTest(TestCase):
             "Tuesdays and Wednesdays (not 5 January)",
             calendar.describe_for_timetable(),
         )
+        self.assertFalse(calendar.allows(date(2021, 1, 5)))
+        self.assertTrue(calendar.allows(date(2021, 1, 6)))
+        calendar.bank_holiday_exclusions = [
+            date(2024, 12, 24),
+            date(2024, 12, 25),
+            date(2024, 12, 26),
+            date(2025, 1, 1),
+        ]
+        self.assertEqual(
+            "Tuesdays and Wednesdays (not 24 or 25 December or 1 January)",
+            calendar.describe_for_timetable(),
+        )
         calendar.bank_holiday_inclusions = [date(2021, 1, 2)]
         calendar.bank_holiday_exclusions = []
         self.assertEqual(

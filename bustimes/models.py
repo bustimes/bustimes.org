@@ -1,4 +1,5 @@
 from datetime import timedelta
+from itertools import groupby
 from urllib.parse import parse_qs
 
 from django.contrib.gis.db import models
@@ -332,6 +333,12 @@ class CalendarBankHoliday(models.Model):
         return f"not {self.bank_holiday}"
 
 
+def join_words(words, conjunction):
+    if len(words) == 1:
+        return words[0]
+    return f"{', '.join(words[:-1])} {conjunction} {words[-1]}"
+
+
 day_keys = (
     "Monday",
     "Tuesday",
@@ -444,7 +451,10 @@ class Calendar(models.Model):
         if not self.contains(date):
             return False
 
-        if getattr(self, f"{date:%a}".lower()):
+        if (
+            getattr(self, f"{date:%a}".lower())
+            and date not in self.bank_holiday_exclusions
+        ):
             calendar_dates = self.calendardate_set.all()
             if any(not cd.operation and cd.contains(date) for cd in calendar_dates):
                 return False
@@ -510,15 +520,25 @@ class Calendar(models.Model):
 
         description = str(self)
 
-        for date in self.bank_holiday_inclusions:
-            if getattr(self, f"{date:%a}".lower()) == False:
-                # would not normally operate on day of the week
-                description = f"{description} (and {date:%A %-d %B})"
+        if inclusions := [
+            f"{date:%A %-d %B}"
+            for date in self.bank_holiday_inclusions
+            if not getattr(self, f"{date:%a}".lower())
+        ]:
+            # would not normally operate on day of the week
+            description = f"{description} (and {join_words(inclusions, 'and')})"
 
-        for date in self.bank_holiday_exclusions:
-            if getattr(self, f"{date:%a}".lower()):
-                # would normally operate on day of the week
-                description = f"{description} (not {date:%-d %B})"
+        if exclusions := [
+            date
+            for date in self.bank_holiday_exclusions
+            if getattr(self, f"{date:%a}".lower())
+        ]:
+            # would normally operate on day of the week
+            exclusions = [
+                f"{join_words([f'{date:%-d}' for date in dates], 'or')} {month}"
+                for month, dates in groupby(exclusions, key=lambda date: f"{date:%B}")
+            ]
+            description = f"{description} (not {join_words(exclusions, 'or')})"
 
         if not today:
             today = localdate()
