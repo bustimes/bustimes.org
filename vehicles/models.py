@@ -24,12 +24,17 @@ from .fields import ColourField, ColoursField, CSSField
 
 def format_reg(reg):
     if "-" not in reg:
+        if reg[:1].isalpha() and reg[1:2].isdigit() and reg[2:].isalpha():
+            return reg[:2] + " " + reg[2:]  # A1 ABC, Polish Z0 SPAD
         if reg[-3:].isalpha():
             return reg[:-3] + " " + reg[-3:]
         if reg[:3].isalpha():
             return reg[:3] + " " + reg[3:]
         if reg[-2:].isalpha():
-            if reg[:2].isalpha():  # North Macedonia
+            if reg[:2].isalpha():
+                if len(reg) == 7:  # Poland
+                    return reg[:2] + " " + reg[2:]
+                # North Macedonia
                 return reg[:2] + " " + reg[2:-2] + " " + reg[-2:]
 
             return reg[:-2] + " " + reg[-2:]

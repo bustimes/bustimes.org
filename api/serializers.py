@@ -299,6 +299,7 @@ class VehicleJourneySerializer(serializers.ModelSerializer):
                 "slug": obj.vehicle.slug,
                 "fleet_code": obj.vehicle.fleet_code,
                 "reg": obj.vehicle.reg,
+                "formatted_reg": obj.vehicle.get_reg(),
             }
 
     class Meta:

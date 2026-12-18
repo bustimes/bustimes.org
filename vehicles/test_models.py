@@ -18,6 +18,21 @@ class VehicleModelTests(TestCase):
         vehicle.reg = "J122018"
         self.assertEqual(str(vehicle), "J122018")
 
+        for reg, formatted in (
+            ("YX68UOM", "YX68 UOM"),
+            ("A123BCD", "A123 BCD"),
+            ("ABC123D", "ABC 123D"),
+            ("A1ABC", "A1 ABC"),
+            ("191-D-12345", "191-D-12345"),
+            ("ZS215VU", "ZS 215VU"),
+            ("ZS1100W", "ZS 1100W"),
+            ("ZPL5671A", "ZPL 5671A"),
+            ("Z0SPAD", "Z0 SPAD"),
+            ("SK1234AB", "SK 1234 AB"),
+        ):
+            vehicle.reg = reg
+            self.assertEqual(vehicle.get_reg(), formatted)
+
         vehicle = Vehicle(code="RML2604")
         self.assertIsNone(vehicle.get_flickr_url())
         self.assertEqual("", vehicle.get_flickr_link())

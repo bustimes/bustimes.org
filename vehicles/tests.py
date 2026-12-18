@@ -296,6 +296,7 @@ class VehiclesTests(TestCase):
                     "slug": "lynx-2",
                     "fleet_code": "1",
                     "reg": "FD54JYA",
+                    "formatted_reg": "FD54 JYA",
                 },
                 "route_name": "2",
                 "destination": "",

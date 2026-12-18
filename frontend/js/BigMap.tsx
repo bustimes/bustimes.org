@@ -470,9 +470,9 @@ function JourneySidebar(props: {
         <a
           href={`/vehicles/${journey.vehicle.slug}?date=${journey.date}#journey-${journey.id}`}
         >
-          {journey.vehicle.fleet_code && journey.vehicle.reg
-            ? `${journey.vehicle.fleet_code} - ${journey.vehicle.reg}`
-            : journey.vehicle.reg ||
+          {journey.vehicle.fleet_code && journey.vehicle.formatted_reg
+            ? `${journey.vehicle.fleet_code} - ${journey.vehicle.formatted_reg}`
+            : journey.vehicle.formatted_reg ||
               journey.vehicle.fleet_code ||
               journey.vehicle.slug}
         </a>
@@ -530,8 +530,8 @@ function JourneySidebar(props: {
                 href={`/vehicles/${journey.vehicle.slug}?date=${journey.date}#journey-${journey.id}`}
               >
                 {journey.vehicle.fleet_code}{" "}
-                {journey.vehicle.reg ? (
-                  <span className="reg">{journey.vehicle.reg}</span>
+                {journey.vehicle.formatted_reg ? (
+                  <span className="reg">{journey.vehicle.formatted_reg}</span>
                 ) : journey.vehicle.fleet_code ? null : (
                   journey.vehicle.slug
                 )}

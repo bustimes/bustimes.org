@@ -38,6 +38,7 @@ export type VehicleJourney = {
     slug: string;
     fleet_code: string;
     reg: string;
+    formatted_reg?: string;
   };
   route_name?: string;
   destination?: string;
