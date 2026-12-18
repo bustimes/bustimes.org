@@ -653,6 +653,7 @@ class BusOpenDataVehicleLocationsTest(TestCase):
                     "slug": "none-bb62-bus",
                     "fleet_code": "104",
                     "reg": "BB62BUS",
+                    "formatted_reg": "BB62 BUS",
                 },
                 "route_name": "146",
                 "time_aware_polyline": "iifIokk~Hsxrhw~A",
