@@ -110,7 +110,7 @@ VEHICLE_CACHE_SECONDS = 300
 
 class ImportLiveVehiclesCommand(BaseCommand):
     url = ""
-    vehicles = Vehicle.objects.select_related("latest_journey__trip")
+    vehicles = Vehicle.objects.select_related("latest_journey__trip__route")
     wait = 66  # minimum gap between fetches
     feed_interval = None  # aim this long after the feed's own timestamp
     tzinfo = None
@@ -696,7 +696,7 @@ class ImportLiveVehiclesCommand(BaseCommand):
                 VehicleCode.objects.filter(
                     code__in=to_fetch, scheme=self.vehicle_code_scheme
                 )
-                .select_related("vehicle__latest_journey__trip")
+                .select_related("vehicle__latest_journey__trip__route")
                 .defer("vehicle__latest_journey_data", "vehicle__data")
             )
             fetched_ids = set()

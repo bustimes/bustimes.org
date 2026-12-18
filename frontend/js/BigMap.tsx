@@ -1170,11 +1170,7 @@ export default function BigMap(
           const merged = {
             ...vehicle,
             ...item,
-            service:
-              vehicle.service &&
-              (item.journey_id === vehicle.journey_id
-                ? vehicle.service
-                : { ...vehicle.service, ...item.service }),
+            service: vehicle.service && { ...vehicle.service, ...item.service },
           };
           if (isTripVehicle.current(merged)) {
             tripVehicleUpdate = merged;

@@ -404,6 +404,7 @@ def get_trip(
         )
     else:
         trips = Trip.objects.filter(route__service=journey.service)
+    trips = trips.select_related("route")
 
     if destination_ref and " " not in destination_ref and destination_ref[:3].isdigit():
         destination = Q(destination=destination_ref)

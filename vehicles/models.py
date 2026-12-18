@@ -17,6 +17,7 @@ from simple_history.models import HistoricalRecords
 
 from busstops.fields import AutoSlugField
 from busstops.models import DataSource, Operator, Service
+from bustimes.models import Trip
 from bustimes.utils import get_trip
 
 from .fields import ColourField, ColoursField, CSSField
@@ -944,8 +945,15 @@ class VehicleLocation:
             json["trip_id"] = journey.trip_id
         if journey.service_id:
             json["service_id"] = journey.service_id
-        if journey.route_name:
-            json["service"] = {"line_name": journey.route_name}
+        line_name = journey.route_name
+        if (
+            journey.trip_id
+            and VehicleJourney.trip.is_cached(journey)
+            and Trip.route.is_cached(journey.trip)
+        ):
+            line_name = journey.trip.route.line_name or line_name
+        if line_name:
+            json["service"] = {"line_name": line_name}
 
         if self.seated_occupancy is not None and self.seated_capacity is not None:
             if self.occupancy == "Full":

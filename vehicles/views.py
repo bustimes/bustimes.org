@@ -512,7 +512,6 @@ def get_vehicle_locations(
                 Vehicle.objects.select_related("vehicle_type")
                 .annotate(
                     feature_names=features_string_agg,
-                    service_line_name=F("latest_journey__trip__route__line_name"),
                     service_slug=F("latest_journey__service__slug"),
                     colour=F("livery__colour"),
                     service_colour=F("latest_journey__service__colour__background"),
@@ -528,6 +527,7 @@ def get_vehicle_locations(
     for vehicle_id, item in zip(vehicle_ids, vehicle_locations):
         if item:
             journey_cache_key = f"journey{item['journey_id']}"
+            service = item.get("service")
 
             if "vehicle" in item:
                 # journey-based tracking with no Vehicle record (e.g. FlixBus) -
@@ -553,9 +553,6 @@ def get_vehicle_locations(
                     if vehicle.service_slug:
                         journey["service"] = {
                             "url": f"/services/{vehicle.service_slug}",
-                            "line_name": vehicle.service_line_name
-                            or item.get("service")
-                            and item["service"]["line_name"],
                         }
                     if vehicle.latest_journey_id == item["journey_id"]:
                         journeys_to_cache_later[journey_cache_key] = journey
@@ -564,6 +561,10 @@ def get_vehicle_locations(
                             f"{vehicle=} {vehicle.latest_journey_id=} {item['journey_id']=}"
                         )
                     item.update(journey)
+
+            # line_name from Redis, as in the event stream
+            if service and "service" in item:
+                item["service"] = item["service"] | service
 
         if (
             service_ids

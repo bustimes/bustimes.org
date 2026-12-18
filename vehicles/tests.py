@@ -12,6 +12,7 @@ from msgspec.json import encode
 
 from accounts.models import User
 from busstops.models import DataSource, Operator, OperatorGroup, Region, Service
+from bustimes.models import Route, Trip
 
 from .models import (
     Livery,
@@ -372,6 +373,20 @@ class VehiclesTests(TestCase):
 
         location.wheelchair_capacity = 1
         self.assertEqual(location.get_redis_json()["wheelchair"], "free")
+
+        # prefer the matched trip's route's line name to PublishedLineName
+        location.journey = VehicleJourney(
+            id=2,
+            route_name="vil",
+            date=date(2020, 10, 19),
+            trip=Trip(id=3, route=Route(line_name="V1")),
+        )
+        self.assertEqual(location.get_redis_json()["service"], {"line_name": "V1"})
+
+        # route not loaded - don't query it
+        location.journey.trip = Trip(id=3, route_id=4)
+        with self.assertNumQueries(0):
+            self.assertEqual(location.get_redis_json()["service"], {"line_name": "vil"})
 
     def test_vehicle_json(self):
         vehicle = Vehicle.objects.get(id=self.vehicle_2.id)
