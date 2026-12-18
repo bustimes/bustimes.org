@@ -384,10 +384,14 @@ class Command(BaseCommand):
                 product_ref = fare_table_element.find(
                     "pricesFor/PreassignedFareProductRef"
                 )
-                if product_ref is not None and (
-                    product_element := fare_product_elements.get(
-                        product_ref.attrib["ref"]
+                if (
+                    product_ref is not None
+                    and (
+                        product_element := fare_product_elements.get(
+                            product_ref.attrib["ref"]
+                        )
                     )
+                    is not None
                 ):
                     for ref in product_element.iter("FareStructureElementRef"):
                         if tariff := fare_structure_element_tariffs.get(
