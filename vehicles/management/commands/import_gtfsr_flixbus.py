@@ -193,7 +193,7 @@ class Command(GTFSRCommand):
         )
 
         if trip := self.trips.get(trip_code):
-            journey.trip = trip
+            journey.trip_id = trip.id
             journey.datetime = noon - timedelta(hours=12) + trip.start
             journey.service = trip.route.service
             journey.destination = str(trip.destination.locality or trip.destination)

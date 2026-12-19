@@ -154,6 +154,7 @@ class FlixbusTest(TestCase):
         self.assertEqual(self.service.service_code, "UZ000FLIX:UK004")
         route = Route.objects.get(code="UK004")
         self.assertEqual(route.line_id, "FLIX:UZ000FLIX:UK004:UK004")
+        self.assertEqual(route.line_name, "UK004")
 
         self.assertContains(response, "London - Northampton - Nottingham")
         self.assertContains(response, "London - Cambridge")
@@ -299,6 +300,7 @@ class FlixbusTest(TestCase):
                 sorted(journey.vehicle_id or -journey.id for journey in journeys),
             )
             self.assertIn("url", items[0]["service"])
+            self.assertEqual({item["service"]["line_name"] for item in items}, {"004"})
             self.assertIsNone(items[0]["heading"])  # not moved yet
 
             # a newer location - the heading is calculated from the previous one:
