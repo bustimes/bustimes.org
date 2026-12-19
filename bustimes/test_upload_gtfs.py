@@ -51,7 +51,7 @@ SHAPES_FILES = {
     "trips.txt": """route_id,service_id,trip_id,shape_id,block_id
 route_1,svc_1,trip_1,shape_1,block_1
 route_2,svc_1,trip_2,shape_2,block_1
-route_3,svc_1,trip_3,,
+route_3,svc_1,trip_3,,block_3
 """,
     "shapes.txt": """shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
 shape_1,53.79,-2.41,1

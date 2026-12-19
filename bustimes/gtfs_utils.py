@@ -1,5 +1,6 @@
 import logging
 import tempfile
+from collections import Counter
 from enum import IntEnum
 from itertools import pairwise
 
@@ -450,6 +451,14 @@ def get_operators(feed: gtfs_kit.feed.Feed) -> dict:
     return operators
 
 
+def clear_useless_blocks(trips: list) -> None:
+    """a block with only one trip is"""
+    counts = Counter(trip.block for trip in trips if trip.block)
+    for trip in trips:
+        if trip.block and counts[trip.block] == 1:
+            trip.block = None
+
+
 def save_trips(trip_objs: list, fields: list, batch_size: int = 1000) -> list:
     """Bulk create new Trips (those with no id) and bulk update existing ones
     (reused from a previous import, so foreign keys elsewhere don't get
@@ -606,6 +615,7 @@ def handle_gtfs_upload(import_task, note=None):
             logger.warning(f"trip {trip_id} has no stop times")
 
         trip_objs = [trip for trip in trips.values() if trip is not None]
+        clear_useless_blocks(trip_objs)
         existing_trips = save_trips(
             trip_objs,
             fields=[

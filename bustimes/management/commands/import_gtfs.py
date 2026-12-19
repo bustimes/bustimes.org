@@ -15,6 +15,7 @@ from busstops.models import AdminArea, DataSource, Operator, Region, Service, St
 from ...download_utils import download_if_modified
 from ...gtfs_utils import (
     MODES,
+    clear_useless_blocks,
     copy_stop_times,
     do_route_links,
     get_calendars,
@@ -224,6 +225,7 @@ class Command(BaseCommand):
             logger.warning(f"trip {trip_id} has no stop times")
 
         trip_objs = [trip for trip in trips.values() if trip is not None]
+        clear_useless_blocks(trip_objs)
         existing_trips = save_trips(
             trip_objs,
             fields=[
