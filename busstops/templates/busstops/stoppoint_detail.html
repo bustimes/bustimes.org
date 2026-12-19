@@ -16,7 +16,7 @@
     <ul class="horizontal">
         <li><a href="/map#16/{{ object.latlong.y|floatformat:6 }}/{{ object.latlong.x|floatformat:6 }}">Map</a></li>
         <li>
-            <a href="https://www.google.com/maps?layer=c&cbll={{ object.latlong.y|floatformat:7 }},{{ object.latlong.x|floatformat:7 }}{% if object.heading or object.bearing %}&cbp=0,{{ object.get_heading|add:'-90' }},,,{% endif %}">Street View</a>
+            <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={{ object.latlong.y|floatformat:7 }},{{ object.latlong.x|floatformat:7 }}{% with heading=object.get_street_view_heading %}{% if heading is not None %}&heading={{ heading }}{% endif %}{% endwith %}">Street View</a>
         </li>
         {% if stoppoint.naptan_code and stoppoint.naptan_code != stoppoint.atco_code %}
             <li title="NaPTAN code">{{ stoppoint.naptan_code }}</li>

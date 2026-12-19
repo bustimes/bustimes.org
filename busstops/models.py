@@ -40,6 +40,17 @@ TIMING_STATUS_CHOICES = (
 SERVICE_ORDER_REGEX = re.compile(r"(\D*)(\d*)(\D*)")
 
 
+def drives_on_left(point):
+    """British Isles and Channel Islands, but not the nearby bits of France"""
+    lon, lat = point.x, point.y
+    return (
+        -11 < lon < 2
+        and 49.1 < lat < 61
+        and not (lat < 50.5 and lon > -2)  # Normandy, Picardy
+        and not (lat < 51.05 and lon > 1.45)  # Pas-de-Calais
+    )
+
+
 class SearchMixin:
     def update_search_vector(self):
         instance = self._meta.default_manager.with_documents().get(pk=self.pk)
@@ -466,6 +477,16 @@ class StopPoint(models.Model):
             "NW": 315,
         }
         return headings.get(self.bearing)
+
+    def get_street_view_heading(self):
+        """Face the stop from the road"""
+        heading = self.get_heading()
+        if heading is not None:
+            if drives_on_left(self.latlong):
+                heading -= 90
+            else:
+                heading += 90
+            return heading % 360
 
     prepositions = {
         "opp": "opposite",
