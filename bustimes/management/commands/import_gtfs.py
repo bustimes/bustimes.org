@@ -24,6 +24,7 @@ from ...gtfs_utils import (
     remove_old_trips,
     save_trips,
     set_trip_times,
+    strip_common_block_prefixes,
 )
 from ...models import Route, StopTime, Trip
 from ...utils import log_time_taken
@@ -226,6 +227,7 @@ class Command(BaseCommand):
 
         trip_objs = [trip for trip in trips.values() if trip is not None]
         clear_useless_blocks(trip_objs)
+        strip_common_block_prefixes(trip_objs)
         existing_trips = save_trips(
             trip_objs,
             fields=[

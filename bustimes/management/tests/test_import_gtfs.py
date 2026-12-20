@@ -12,7 +12,8 @@ from busstops.models import AdminArea, DataSource, Operator, Region, Service, St
 from vehicles.models import VehicleJourney
 
 from ...download_utils import download_if_modified
-from ...models import Route, Trip
+from ...gtfs_utils import strip_common_block_prefixes
+from ...models import Calendar, CalendarDate, Route, Trip
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
@@ -246,3 +247,72 @@ class GTFSTest(TestCase):
             call_command("import_gtfs", "Wexford Bus")
 
         self.assertFalse(Route.objects.all())
+
+
+class StripCommonBlockPrefixesTest(TestCase):
+    def test_strip_common_block_prefixes(self):
+        old = Calendar.objects.create(start_date="2026-12-05", end_date="2026-12-12")
+        new = Calendar.objects.create(start_date="2026-12-13", end_date="2027-06-27")
+        extended = Calendar.objects.create(
+            start_date="2026-12-05", end_date="2026-12-12"
+        )
+        CalendarDate.objects.create(
+            calendar=extended,
+            start_date="2026-12-14",
+            end_date="2026-12-14",
+            operation=True,
+        )
+        open_ended = Calendar.objects.create(start_date="2026-12-05")
+
+        def trip(operator_id, trip_id, block, calendar=new):
+            return Trip(
+                operator_id=operator_id,
+                ticket_machine_code=trip_id,
+                block=block,
+                calendar=calendar,
+            )
+
+        trips = [
+            trip("ie-978", "6088_1", "6088_7778195_2441042"),
+            trip("ie-978", "6088_2", "6088_7778195_2441042"),
+            trip("ie-978", "6088_3", "6088_7778195_4255_7778195_Txc1"),
+            # consecutive timetables
+            trip("ie-01", "6067_1", "6067_7778208_10088801", old),
+            trip("ie-01", "6091_1", "6091_7778208_10088801"),
+            trip("ie-01", "6091_2", None),
+            # overlapping timetables, thanks to an extra date
+            trip("ie-02", "6067_1", "6067_7778209_1", extended),
+            trip("ie-02", "6091_1", "6091_7778209_1"),
+            # overlapping timetables, open-ended
+            trip("ie-03", "6067_1", "6067_7778210_1", open_ended),
+            trip("ie-03", "6091_1", "6091_7778210_1"),
+            # different middle bits
+            trip("ie-04", "6067_1", "6067_7778211_1", old),
+            trip("ie-04", "6091_1", "6091_7778212_2"),
+            # doesn't match trip_id
+            trip("ie-526", "6002_1", "6003_7778001_1"),
+            trip("ie-526", "6003_1", "6003_7778001_2"),
+            # not that format at all
+            trip("FY-PE", "FY85_1", "FY85"),
+        ]
+        strip_common_block_prefixes(trips)
+        self.assertEqual(
+            [trip.block for trip in trips],
+            [
+                "2441042",
+                "2441042",
+                "4255_7778195_Txc1",
+                "10088801",
+                "10088801",
+                None,
+                "6067_7778209_1",
+                "6091_7778209_1",
+                "6067_7778210_1",
+                "6091_7778210_1",
+                "6067_7778211_1",
+                "6091_7778212_2",
+                "6003_7778001_1",
+                "6003_7778001_2",
+                "FY85",
+            ],
+        )

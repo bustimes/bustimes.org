@@ -1,6 +1,7 @@
+import datetime
 import logging
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
 from enum import IntEnum
 from itertools import pairwise
 
@@ -11,7 +12,7 @@ import shapely
 import shapely.ops as so
 from django.contrib.gis.geos import GEOSGeometry
 from django.db import connection, transaction
-from django.db.models import Exists, Min, OuterRef, Subquery
+from django.db.models import Exists, Max, Min, OuterRef, Q, Subquery
 from django.utils import timezone
 from django.utils.dateparse import parse_duration
 from shapely.errors import EmptyPartError
@@ -457,6 +458,69 @@ def clear_useless_blocks(trips: list) -> None:
     for trip in trips:
         if trip.block and counts[trip.block] == 1:
             trip.block = None
+
+
+def strip_common_block_prefixes(trips: list) -> None:
+    """in Irish feeds, trip "6088_1" has block "6088_7778195_9001001" -
+    remove the "6088_7778195_" if all of the operator's blocks have the same
+    "7778195", and the date ranges of different "6088"s don't overlap
+    (timetable changes)"""
+    calendar_ids = defaultdict(lambda: defaultdict(set))
+    for trip in trips:
+        if trip.block:
+            parts = trip.block.split("_", 2)
+            if (
+                len(parts) == 3
+                and parts[2]
+                and parts[0] == trip.ticket_machine_code.split("_", 1)[0]
+            ):
+                prefix = (parts[0], parts[1])
+            else:
+                prefix = None
+            calendar_ids[trip.operator_id][prefix].add(trip.calendar_id)
+
+    date_ranges = {}
+    for calendar_id, start, end, extra_start, extra_end in (
+        Calendar.objects.filter(
+            id__in={
+                calendar_id
+                for prefixes in calendar_ids.values()
+                for ids in prefixes.values()
+                for calendar_id in ids
+            }
+        )
+        .annotate(
+            extra_start=Min(
+                "calendardate__start_date", filter=Q(calendardate__operation=True)
+            ),
+            extra_end=Max(
+                "calendardate__end_date", filter=Q(calendardate__operation=True)
+            ),
+        )
+        .values_list("id", "start_date", "end_date", "extra_start", "extra_end")
+    ):
+        date_ranges[calendar_id] = (
+            min(start, extra_start or start),
+            max(end, extra_end or end) if end else datetime.date.max,
+        )
+
+    operators = set()
+    for operator_id, prefixes in calendar_ids.items():
+        if None in prefixes or len({middle for _, middle in prefixes}) != 1:
+            continue
+        spans = sorted(
+            (
+                min(date_ranges[calendar_id][0] for calendar_id in ids),
+                max(date_ranges[calendar_id][1] for calendar_id in ids),
+            )
+            for ids in prefixes.values()
+        )
+        if all(a[1] < b[0] for a, b in pairwise(spans)):
+            operators.add(operator_id)
+
+    for trip in trips:
+        if trip.block and trip.operator_id in operators:
+            trip.block = trip.block.split("_", 2)[2]
 
 
 def save_trips(trip_objs: list, fields: list, batch_size: int = 1000) -> list:
