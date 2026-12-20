@@ -1099,6 +1099,22 @@ class Command(BaseCommand):
             else:
                 yield self.get_bank_holiday(bank_holiday_name)
 
+    def get_christmas_eve_calendar(self, operating_period):
+        calendar_hash = f"ChristmasEve{operating_period}"
+        if calendar_hash not in self.calendar_cache:
+            calendar = Calendar.objects.create(
+                start_date=operating_period.start,
+                end_date=operating_period.end,
+                source=self.source,
+            )
+            CalendarBankHoliday.objects.create(
+                calendar=calendar,
+                bank_holiday=self.get_bank_holiday("ChristmasEve"),
+                operation=True,
+            )
+            self.calendar_cache[calendar_hash] = calendar
+        return self.calendar_cache[calendar_hash]
+
     def get_calendar(self, operating_profile, operating_period):
         calendar_hash = f"{operating_profile.hash}{operating_period}"
 
@@ -1270,6 +1286,13 @@ class Command(BaseCommand):
                     journey.journey_pattern.operating_profile,
                     txc_service.operating_period,
                 )
+            elif (
+                journey.code
+                and journey.code.endswith("-UM")
+                and route.code.startswith("twm_")
+            ):
+                # TfWM's Christmas Eve variant, exported without its OperatingProfile
+                calendar = self.get_christmas_eve_calendar(txc_service.operating_period)
             elif txc_service.operating_profile:
                 if not default_calendar:
                     default_calendar = self.get_calendar(
