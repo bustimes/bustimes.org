@@ -2091,7 +2091,8 @@ class Command(BaseCommand):
         stops = (
             StopPoint.objects.annotate(atco_code_upper=Upper("atco_code"))
             .filter(atco_code_upper__in=stops)
-            .only("atco_code", "latlong")
+            .select_related("replaced_by")
+            .only("atco_code", "latlong", "replaced_by__latlong")
             .order_by()
         )
         stops = {stop.atco_code_upper: stop for stop in stops}
@@ -2121,6 +2122,8 @@ class Command(BaseCommand):
                     stoppoint.stop_type = ""
                     ad_hoc_stops[atco_code_upper] = stoppoint
                     stops[atco_code_upper] = stoppoint
+            elif stops[atco_code_upper].replaced_by:
+                stops[atco_code_upper] = stops[atco_code_upper].replaced_by
 
         StopPoint.objects.bulk_create(
             ad_hoc_stops.values(),

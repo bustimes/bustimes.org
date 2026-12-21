@@ -77,9 +77,11 @@ class Command(BaseCommand):
         feed = feed.restrict_to_routes(feed.routes[mask].route_id)
 
         stops_data = {row.stop_id: row for row in feed.stops.itertuples()}
-        stop_codes = {
-            stop_code.code: stop_code.stop_id for stop_code in source.stopcode_set.all()
-        }
+        stop_codes = dict(source.stopcode_set.values_list("code", "stop_id")) | dict(
+            StopPoint.objects.filter(
+                source=source, replaced_by__isnull=False
+            ).values_list("atco_code", "replaced_by")
+        )
         missing_stops = {}
 
         existing_services = {
@@ -203,26 +205,26 @@ class Command(BaseCommand):
             else:
                 stop_time.timing_point = False
 
-            if row.stop_id in stop_codes:
-                stop_time.stop_id = stop_codes[row.stop_id]
-            else:
+            # create new StopPoint
+            if row.stop_id not in missing_stops:
                 stop = stops_data[row.stop_id]
-                stop_time.stop_id = row.stop_id
+                stoppoint = get_stoppoint(stop, source)
+                missing_stops[row.stop_id] = stoppoint
 
-                # create new StopPoint
-                if row.stop_id not in missing_stops:
-                    missing_stops[row.stop_id] = get_stoppoint(stop, source)
+                if row.stop_id in stop_codes:
+                    stoppoint.replaced_by_id = stop_codes[row.stop_id]
+                elif stop.stop_timezone == "Europe/London":
+                    # stop appears to be in the UK,
+                    # so we might want to link it to the corresponding NaPTAN stop
+                    logger.info(f"{stop.stop_name} {stop.stop_code}")
+                    logger.info(
+                        f"    https://bustimes.org/map#16/{stop.stop_lat}/{stop.stop_lon}"
+                    )
+                    logger.info(
+                        f"    https://bustimes.org/admin/busstops/stoppoint/{row.stop_id}/change/"
+                    )
 
-                    if stop.stop_timezone == "Europe/London":
-                        # stop appears to be in the UK,
-                        # so we might want to link it to the corresponding NaPTAN stop
-                        logger.info(f"{stop.stop_name} {stop.stop_code}")
-                        logger.info(
-                            f"    https://bustimes.org/map#16/{stop.stop_lat}/{stop.stop_lon}"
-                        )
-                        logger.info(
-                            f"    https://bustimes.org/admin/busstops/stopcode/add/?code={row.stop_id}"
-                        )
+            stop_time.stop_id = stop_codes.get(row.stop_id, row.stop_id)
 
             stop_times.append(stop_time)
 
@@ -233,7 +235,13 @@ class Command(BaseCommand):
         StopPoint.objects.bulk_create(
             missing_stops.values(),
             update_conflicts=True,
-            update_fields=["common_name", "indicator", "naptan_code", "latlong"],
+            update_fields=[
+                "common_name",
+                "indicator",
+                "naptan_code",
+                "latlong",
+                "replaced_by",
+            ],
             unique_fields=["atco_code"],
         )
 
