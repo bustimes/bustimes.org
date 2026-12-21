@@ -382,7 +382,9 @@ class StopPoint(models.Model):
 
     latlong = models.PointField(null=True, blank=True)
 
-    parents = models.ManyToManyField("self", blank=True)
+    parents = models.ManyToManyField(
+        "self", symmetrical=False, related_name="children", blank=True
+    )
     stop_area = models.ForeignKey(StopArea, models.SET_NULL, null=True, blank=True)
     locality = models.ForeignKey("Locality", models.SET_NULL, null=True, blank=True)
     suburb = models.CharField(max_length=48, blank=True)
@@ -445,6 +447,8 @@ class StopPoint(models.Model):
 
     admin_area = models.ForeignKey("AdminArea", models.SET_NULL, null=True, blank=True)
     active = models.BooleanField(db_index=True)
+
+    replaced_by = models.ForeignKey("self", models.SET_NULL, null=True, blank=True)
 
     created_at = models.DateTimeField(null=True, blank=True)
     modified_at = models.DateTimeField(null=True, blank=True)

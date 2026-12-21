@@ -57,6 +57,7 @@ class StopPointAdmin(GISModelAdmin):
         "stop_area",
         "locality",
         "admin_area",
+        "replaced_by",
     )
     search_fields = ("atco_code",)
     ordering = ("atco_code",)
