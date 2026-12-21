@@ -575,3 +575,46 @@ def contiguous_stoptimes_only(stoptimes, trip_id):
 
     # trips were contiguous, return all stops
     return stoptimes_list
+
+
+def set_positioning_links(trips):
+    """Set positioning_links_before and positioning_links_after on each trip
+    (with prefetched positioninglink_set) in a list of consecutive trips.
+    Runs to/from garages are always included, but runs to/from stops are left out
+    if they just join up with the end of the previous trip or start of the next"""
+
+    first_stops = {}
+    next_trip_ids = [
+        b.id
+        for a, b in pairwise(trips)
+        if a
+        and b
+        and any(link.end and link.stop_id for link in a.positioninglink_set.all())
+    ]
+    if next_trip_ids:
+        first_stops = dict(
+            StopTime.objects.filter(trip__in=next_trip_ids)
+            .order_by("trip", "id")
+            .distinct("trip")
+            .values_list("trip", "stop")
+        )
+
+    for i, trip in enumerate(trips):
+        if trip is None:
+            continue
+        previous_trip = trips[i - 1] if i else None
+        next_trip = trips[i + 1] if i + 1 < len(trips) else None
+        trip.positioning_links_before = []
+        trip.positioning_links_after = []
+        for link in trip.positioninglink_set.all():
+            if link.end:
+                joins_up = next_trip and first_stops.get(next_trip.id) == link.stop_id
+            else:
+                joins_up = (
+                    previous_trip and previous_trip.destination_id == link.stop_id
+                )
+            if link.garage_id or (link.stop_id and not joins_up):
+                if link.end:
+                    trip.positioning_links_after.append(link)
+                else:
+                    trip.positioning_links_before.append(link)

@@ -25,11 +25,15 @@
                 <tr>
                     <th scope="col" colspan="3"></th>
                     <th scope="col">To</th>
+                    <th scope="col">Vehicle</th>
                 </tr>
             </thead>
             <tbody>
 
     {% for trip in trips %}
+        {% for link in trip.positioning_links_before %}
+            {% include "bustimes/positioning_link.html" %}
+        {% endfor %}
         <tr>
             <td>{{ trip.route.line_name }}</td>
             <td class="link">
@@ -43,6 +47,9 @@
                 {% endif %}{% endfor %}
             </td>
         </tr>
+        {% for link in trip.positioning_links_after %}
+            {% include "bustimes/positioning_link.html" %}
+        {% endfor %}
     {% endfor %}
 
             </tbody>

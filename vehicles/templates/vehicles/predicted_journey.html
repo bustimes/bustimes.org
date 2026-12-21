@@ -1,0 +1,10 @@
+<tr class="predicted" title="Predicted from other journeys in block {{ journey.block }}">
+    {% if object.line_names|length > 1 %}<td>{{ journey.route.line_name }}</td>{% endif %}
+    <td class="link">
+        <a href="{{ journey.vehicle.get_absolute_url }}?date={{ date.isoformat }}" rel="nofollow">{{ journey.vehicle }}</a>
+    </td>
+    <td></td>
+    <td class="link tabular"><a href="{{ journey.get_absolute_url }}">{{ journey }}</a></td>
+    <td{% if map_column %} colspan="2"{% endif %}>{{ journey.destination_name }}</td>
+    <td class="link"><a href="{{ journey.get_block_url }}?date={{ date.isoformat }}">{{ journey.block }}</a></td>
+</tr>

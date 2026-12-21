@@ -1,7 +1,7 @@
 import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,6 +38,7 @@ from ...models import (
     Garage,
     ImportTask,
     Note,
+    PositioningLink,
     Route,
     RouteLink,
     Trip,
@@ -1735,6 +1736,183 @@ class ImportTransXChangeTest(TestCase):
         )
 
     @time_machine.travel("2023-10-23")
+    def test_positioning_links(self):
+        a_b_c = "A_B_C-FECS_A_B_C--FECS-NORWICH-2023-10-22-NO3BSH-BODS_V1_1.xml"
+        b_c_a = "B_C_A-FECS_B_C_A--FECS-NORWICH-2023-10-22-NO3BSH-BODS_V1_1.xml"
+
+        def add_dead_run(xml, vehicle_journey_code, dead_run):
+            vj = xml.index(f"<VehicleJourneyCode>{vehicle_journey_code}<")
+            departure_time = xml.index("<DepartureTime>", vj)
+            return xml[:departure_time] + dead_run + xml[departure_time:]
+
+        # first trip in weekday block 6001 (and first part of a split journey)
+        b_c_a_xml = add_dead_run(
+            (FIXTURES_DIR / b_c_a).read_text(),
+            "VJ3089",
+            """<StartDeadRun><PositioningLink><RunTime>PT15M0S</RunTime>
+                <From><GarageRef>VR</GarageRef></From>
+                <To><StopPointRef>2900K132</StopPointRef></To>
+            </PositioningLink></StartDeadRun>""",
+        )
+        # last trip (second part of a split journey, merged into VJ3001)
+        b_c_a_xml = add_dead_run(
+            b_c_a_xml,
+            "VJ3136",
+            """<EndDeadRun><PositioningLink><RunTime>PT20M0S</RunTime>
+                <From><StopPointRef>2900K132</StopPointRef></From>
+                <To><GarageRef>VR</GarageRef></To>
+            </PositioningLink></EndDeadRun>""",
+        )
+        # runs to/from stops: from where the previous trip ends (not shown)...
+        a_b_c_xml = add_dead_run(
+            (FIXTURES_DIR / a_b_c).read_text(),
+            "VJ2987",
+            """<StartDeadRun><PositioningLink><RunTime>PT5M0S</RunTime>
+                <From><StopPointRef>0590PQG10</StopPointRef></From>
+                <To><StopPointRef>0590PQG10</StopPointRef></To>
+            </PositioningLink></StartDeadRun>""",
+        )
+        # ...to where the next trip starts (merged into VJ2987, not shown)...
+        b_c_a_xml = add_dead_run(
+            b_c_a_xml,
+            "VJ3121",
+            """<EndDeadRun><PositioningLink><RunTime>PT10M0S</RunTime>
+                <From><StopPointRef>2900K132</StopPointRef></From>
+                <To><StopPointRef>2900K132</StopPointRef></To>
+            </PositioningLink></EndDeadRun>""",
+        )
+        # ...and from somewhere else (shown)
+        b_c_a_xml = add_dead_run(
+            b_c_a_xml,
+            "VJ3175",
+            """<StartDeadRun><PositioningLink><RunTime>PT30M0S</RunTime>
+                <From><StopPointRef>0500FWISH025</StopPointRef></From>
+                <To><StopPointRef>2900K132</StopPointRef></To>
+            </PositioningLink></StartDeadRun>""",
+        )
+
+        with TemporaryDirectory() as directory:
+            zipfile_path = Path(directory) / "FECS.zip"
+            with zipfile.ZipFile(zipfile_path, "a") as open_zipfile:
+                open_zipfile.writestr(a_b_c, a_b_c_xml)
+                open_zipfile.writestr(b_c_a, b_c_a_xml)
+            with self.assertLogs(LOGGER, "WARNING"):
+                call_command("import_transxchange", zipfile_path)
+
+        self.assertEqual(
+            sorted(
+                (code, end, run_time, garage, stop and stop.split(":")[-1])
+                for code, end, run_time, garage, stop in PositioningLink.objects.values_list(
+                    "trip__vehicle_journey_code",
+                    "end",
+                    "run_time",
+                    "garage__code",
+                    "stop",
+                )
+            ),
+            [
+                ("VJ2987", False, timedelta(minutes=5), None, "0590PQG10"),
+                ("VJ2987", True, timedelta(minutes=10), None, "2900K132"),
+                ("VJ3001", True, timedelta(minutes=20), "VR", None),
+                ("VJ3089", False, timedelta(minutes=15), "VR", None),
+                ("VJ3175", False, timedelta(minutes=30), None, "0500FWISH025"),
+            ],
+        )
+        self.assertEqual(
+            sorted(
+                PositioningLink.objects.values_list(
+                    "trip__vehicle_journey_code", "end", "departure"
+                )
+            ),
+            [
+                ("VJ2987", False, timedelta(hours=6, minutes=55)),
+                ("VJ2987", True, timedelta(hours=8, minutes=25)),
+                ("VJ3001", True, timedelta(hours=15, minutes=35)),
+                ("VJ3089", False, timedelta(hours=5, minutes=15)),
+                ("VJ3175", False, timedelta(hours=11, minutes=55)),
+            ],
+        )
+
+        # GarageRef taken at face value, despite the dead runs to/from Vulcan Road
+        self.assertEqual(
+            set(
+                Trip.objects.filter(block="6001").values_list("garage__code", flat=True)
+            ),
+            {"KL"},
+        )
+
+        garage = Garage.objects.get(code="VR")
+        self.assertEqual(garage.name, "Vulcan Road")
+        self.assertEqual(garage.location.coords, (1.284745, 52.657919))
+
+        # shown on the block page
+        response = self.client.get(
+            f"/operators/{self.fecs.slug}/blocks/KL/6001?date=2023-10-23"
+        )
+        self.assertContains(
+            response,
+            """<td class="tabular">05:15</td>
+    <td></td>
+    <td>From Vulcan Road</td>""",
+        )
+        self.assertContains(
+            response,
+            """<td class="tabular">15:35</td>
+    <td></td>
+    <td>To Vulcan Road</td>""",
+        )
+        self.assertContains(response, '<tr class="positioning">', count=3)
+        self.assertContains(response, '<td class="tabular">11:55</td>')
+
+        # and on the vehicle page, before and after the relevant journeys
+        vehicle = Vehicle.objects.create(code="BB69BUS")
+
+        def add_journey(code):
+            trip = Trip.objects.get(vehicle_journey_code=code)
+            vehicle.latest_journey = VehicleJourney.objects.create(
+                trip=trip,
+                datetime=f"2023-10-23T{trip}:00+01:00",
+                date="2023-10-23",
+                source_id=trip.route.source_id,
+                vehicle=vehicle,
+            )
+            vehicle.save(update_fields=["latest_journey"])
+
+        from_garage = """<td class="tabular">05:15</td>
+    <td>From Vulcan Road</td>"""
+        to_garage = """<td class="tabular">15:35</td>
+    <td>To Vulcan Road</td>"""
+
+        # rest of the block predicted
+        add_journey("VJ3089")
+        response = self.client.get(vehicle.get_absolute_url())
+        self.assertContains(response, from_garage)
+        predictions = response.text[
+            response.text.index('<tbody class="predictions">') :
+        ]
+        self.assertIn("14:10", predictions)
+        self.assertIn(to_garage, predictions)
+
+        # predicted on the service vehicles page too
+        service = Trip.objects.get(vehicle_journey_code="VJ3001").route.service
+        response = self.client.get(f"/services/{service.slug}/vehicles?date=2023-10-23")
+        self.assertContains(
+            response,
+            '<tr class="predicted" title="Predicted from other journeys in block 6001">',
+        )
+        self.assertContains(response, '<th scope="col">Block</th>')
+        self.assertContains(
+            response, f'href="{vehicle.get_absolute_url()}?date=2023-10-23"'
+        )
+        self.assertContains(response, ">14:10</a>")
+
+        add_journey("VJ3001")
+        response = self.client.get(vehicle.get_absolute_url())
+        self.assertContains(response, from_garage)
+        self.assertContains(response, to_garage)
+        self.assertNotContains(response, '<tbody class="predictions">')
+
+    @time_machine.travel("2023-10-23")
     def test_split_registration(self):
         with self.assertLogs(LOGGER, "WARNING") as cm:
             self.handle_files(
@@ -1791,12 +1969,12 @@ class ImportTransXChangeTest(TestCase):
         response = self.client.get(f"/trips/{trip.id}/block?date=2025-01-26")
         self.assertRedirects(response, f"{block_url}?date=2025-01-26", status_code=301)
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             response = self.client.get(block_url)
         self.assertContains(response, "07:00")
         self.assertContains(response, "12:25")
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             response = self.client.get(f"{block_url}?date=2025-01-26")
         self.assertContains(response, "07:25")
         self.assertContains(response, "16:00")

@@ -548,7 +548,7 @@ class BusOpenDataVehicleLocationsTest(TestCase):
             # test history view
             whippet_journey = VehicleJourney.objects.get(vehicle__operator="WHIP")
 
-            with time_machine.travel("2020-10-15"), self.assertNumQueries(8):
+            with time_machine.travel("2020-10-15"), self.assertNumQueries(9):
                 response = self.client.get(
                     f"/vehicles/{whippet_journey.vehicle_id}?date={whippet_journey.date}"
                 )
@@ -562,7 +562,7 @@ class BusOpenDataVehicleLocationsTest(TestCase):
             )
             self.assertContains(response, "<p>Great Yarmouth</p>")  # garage
 
-            with self.assertNumQueries(4):
+            with self.assertNumQueries(5):
                 response = self.client.get("/services/u/vehicles?date=2020-10-16")
             self.assertContains(response, "<p>Great Yarmouth</p>")  # garage
 

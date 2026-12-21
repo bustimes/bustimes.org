@@ -994,6 +994,39 @@ class Garage(models.Model):
         return self.code
 
 
+class PositioningLink(models.Model):
+    """An empty run before (StartDeadRun) or after (EndDeadRun) a trip,
+    from or to a garage or stop"""
+
+    id = models.BigAutoField(primary_key=True)
+    trip = models.ForeignKey(Trip, models.DB_CASCADE, db_index=False)
+    end = models.BooleanField()
+    departure = SecondsField(null=True, blank=True)
+    run_time = SecondsField(null=True, blank=True)
+    garage = models.ForeignKey(Garage, models.DB_SET_NULL, null=True, blank=True)
+    stop = models.ForeignKey(
+        "busstops.StopPoint",
+        models.DO_NOTHING,
+        null=True,
+        blank=True,
+        db_index=False,
+    )
+
+    class Meta:
+        constraints = (
+            models.UniqueConstraint(
+                fields=("trip", "end"), name="positioninglink_trip_end"
+            ),
+        )
+
+    def __str__(self):
+        return str(self.garage or self.stop or "")
+
+    def time(self):
+        """when the empty run starts"""
+        return format_timedelta(self.departure, plus_one=True)
+
+
 class VehicleType(models.Model):
     code = models.CharField(max_length=50, blank=True)
     description = models.CharField(max_length=100, blank=True)

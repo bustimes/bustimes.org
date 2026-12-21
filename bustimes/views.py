@@ -58,10 +58,12 @@ from .models import (
     BankHolidayDate,
     Calendar,
     ImportTask,
+    PositioningLink,
     Route,
     RouteLink,
     Trip,
 )
+from .utils import set_positioning_links
 
 
 class ServiceDebugView(DetailView):
@@ -699,7 +701,12 @@ def block_detail(request, slug, block, garage=None):
                 ).select_related("vehicle"),
                 to_attr="vehicle_journeys",
             ),
+            Prefetch(
+                "positioninglink_set",
+                PositioningLink.objects.select_related("garage", "stop"),
+            ),
         )
+        set_positioning_links(trips)
 
     return render(
         request,

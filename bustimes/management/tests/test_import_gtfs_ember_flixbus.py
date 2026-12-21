@@ -384,7 +384,8 @@ class FlixbusTest(TestCase):
             self.assertEqual(journey.code, "5WGNCip")
 
             response = self.client.get(f"/vehicles/{journey.vehicle.slug}")
-            self.assertContains(response, '<tr class="prediction">', count=1)
+            predictions = response.text.split('<tbody class="predictions">')[1]
+            self.assertEqual(predictions.split("</tbody>")[0].count("<tr>"), 1)
 
         response = self.client.get(service.get_absolute_url())
         self.assertContains(

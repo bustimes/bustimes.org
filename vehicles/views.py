@@ -4,7 +4,7 @@ import datetime
 import logging
 import random
 import subprocess
-from collections import Counter
+from collections import Counter, defaultdict
 from http import HTTPStatus
 from itertools import groupby, pairwise
 from urllib.parse import unquote
@@ -25,7 +25,7 @@ from django.db import (
     router,
     transaction,
 )
-from django.db.models import Case, Count, F, OuterRef, Q, Value, When
+from django.db.models import Case, Count, F, OuterRef, Prefetch, Q, Value, When
 from django.db.models.aggregates import StringAgg
 from django.db.models.functions import Coalesce, Now
 from django.http import (
@@ -67,10 +67,15 @@ from bustimes.models import (
     BANK_HOLIDAY_GROUPS,
     BankHolidayDate,
     Garage,
+    PositioningLink,
     Route,
     Trip,
 )
-from bustimes.utils import get_active_calendar_ids, get_active_route_ids
+from bustimes.utils import (
+    get_active_calendar_ids,
+    get_active_route_ids,
+    set_positioning_links,
+)
 from departures.gtfsr import get_trip_updates
 from photos.forms import PhotoForm
 from photos.utils import WrongLicense, add_flickr_photo, add_uploaded_photo
@@ -733,6 +738,70 @@ def get_cached_dates(vehicle, last_date):
     return dates
 
 
+positioning_links = PositioningLink.objects.select_related("garage", "stop")
+
+
+def get_block_predictions(service, date, journeys) -> list:
+    """for a service's trips with no VehicleJourney on a date, guess which vehicle
+    is working them from the tracked journeys on other trips in the same block"""
+    # journeys not matched to a trip, but maybe they should have been
+    tracked_times = {journey.datetime for journey in journeys if not journey.trip_id}
+    routes = Route.objects.filter(service=service).active_on(date)
+    trips = []
+    for trip in (
+        Trip.objects.filter(route__in=routes, block__isnull=False)
+        .active_on(date)
+        .exclude(id__in=[journey.trip_id for journey in journeys if journey.trip_id])
+        .annotate(
+            destination_name=Coalesce(
+                "headsign",
+                "destination__locality__name",
+                "destination__common_name",
+            )
+        )
+        .select_related("route", "garage", "operator")
+        .order_by("start")
+    ):
+        trip.datetime = trip.start_datetime(date)
+        if trip.datetime not in tracked_times:
+            trips.append(trip)
+    if not trips:
+        return []
+
+    def block_key(trip):
+        return (
+            trip.block,
+            trip.operator_id,
+            trip.garage_id,
+            trip.route.source_id,
+            trip.route.version_id,
+        )
+
+    block_journeys = defaultdict(list)
+    for journey in (
+        VehicleJourney.objects.filter(
+            date=date,
+            vehicle__isnull=False,
+            trip__block__in={trip.block for trip in trips},
+            trip__operator__in={trip.operator_id for trip in trips},
+        )
+        .select_related("vehicle", "trip__route")
+        .order_by("trip__start")
+    ):
+        block_journeys[block_key(journey.trip)].append(journey)
+
+    predictions = []
+    for trip in trips:
+        candidates = block_journeys[block_key(trip)]
+        before = [j for j in candidates if j.trip.start <= trip.start]
+        after = [j for j in candidates if j.trip.start > trip.start]
+        if before or after:
+            trip.vehicle = (before[-1] if before else after[0]).vehicle
+            trip.predicted = True
+            predictions.append(trip)
+    return predictions
+
+
 def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
     """list of VehicleJourneys (and dates) for a service or vehicle"""
 
@@ -770,6 +839,10 @@ def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
             .annotate(trip_service_id=F("trip__route__service"))
             .order_by("datetime", "id")
         )
+        if vehicle:
+            journeys = journeys.prefetch_related(
+                Prefetch("trip__positioninglink_set", positioning_links)
+            )
 
         if dates and date not in dates:
             dates.append(date)
@@ -780,10 +853,15 @@ def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
     elif service:
         raise Http404
 
-    if not date or not journeys:
+    if not date:
         return context
 
     context["journeys"] = journeys = list(journeys)
+
+    predictions = get_block_predictions(service, date, journeys) if service else []
+
+    if not journeys and not predictions:
+        return context
 
     # annotate journeys with whether each one has some location history in redis
     # (in order to show the "Map" link or not)
@@ -812,6 +890,17 @@ def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
                 )
                 for journey in journeys:
                     journey.locations = journey.locations or journey.id in archived
+
+    # journey.locations isn't set if Redis wasn't available
+    context["map_column"] = any(
+        getattr(journey, "locations", True) for journey in journeys
+    )
+    context["block_column"] = bool(predictions) or any(
+        journey.trip and journey.trip.block for journey in journeys
+    )
+
+    if predictions:
+        context["journeys"] = sorted(journeys + predictions, key=lambda j: j.datetime)
 
     # "Track this bus" button
     if vehicle and vehicle.latest_journey_id:
@@ -872,11 +961,17 @@ def journeys_list(request, journeys, service=None, vehicle=None) -> dict:
                     "destination__common_name",
                 ),
                 line_name=F("route__line_name"),
-            )
+            ).prefetch_related(Prefetch("positioninglink_set", positioning_links))
             for a, b in pairwise(context["predictions"]):
                 if a.end > b.start:
                     del context["predictions"]
                     break
+
+    if vehicle:
+        set_positioning_links(
+            [journey.trip for journey in journeys]
+            + [trip for trip in context.get("predictions", ()) if type(trip) is Trip]
+        )
 
     return context
 

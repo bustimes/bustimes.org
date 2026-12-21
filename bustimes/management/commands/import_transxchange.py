@@ -29,7 +29,7 @@ from titlecase import titlecase
 from tqdm import tqdm
 from txc import TransXChange
 
-from busstops.management.commands.naptan_new import get_stop
+from busstops.management.commands.naptan_new import get_point, get_stop
 from busstops.models import (
     DataSource,
     Operator,
@@ -60,6 +60,7 @@ from ...models import (
     Garage,
     ImportTask,
     Note,
+    PositioningLink,
     Route,
     RouteLink,
     StopTime,
@@ -1035,6 +1036,10 @@ class Command(BaseCommand):
             )
             VehicleJourney.objects.filter(trip_id=trip_b.id).update(trip_id=trip_a.id)
             AffectedJourney.objects.filter(trip_id=trip_b.id).update(trip_id=trip_a.id)
+            PositioningLink.objects.filter(trip_id=trip_a.id, end=True).delete()
+            PositioningLink.objects.filter(trip_id=trip_b.id, end=True).update(
+                trip_id=trip_a.id
+            )
 
             trip_b.delete()
 
@@ -1267,6 +1272,7 @@ class Command(BaseCommand):
         stop_time_blanks = []
 
         trips = []
+        positioning_links = []
         trip_notes = []
         stop_time_notes = []
         seen_journeys = set()
@@ -1427,6 +1433,34 @@ class Command(BaseCommand):
 
             trips.append(trip)
 
+            for end, link in (
+                (False, journey.start_positioning_link),
+                (True, journey.end_positioning_link),
+            ):
+                if link is None:
+                    continue
+                if end:
+                    garage_ref, stop_ref = link.to_garage_ref, link.to_stop_ref
+                    departure = trip.end
+                else:
+                    garage_ref, stop_ref = link.from_garage_ref, link.from_stop_ref
+                    # (not trip.start - there might be a wait at the first stop)
+                    departure = None
+                    if link.run_time is not None:
+                        departure = journey.departure_time - link.run_time
+                        if departure < datetime.timedelta():  # before midnight
+                            departure += datetime.timedelta(days=1)
+                positioning_links.append(
+                    PositioningLink(
+                        trip=trip,
+                        end=end,
+                        departure=departure,
+                        run_time=link.run_time,
+                        garage=self.garages.get(garage_ref),
+                        stop=stops.get(stop_ref.upper()) if stop_ref else None,
+                    )
+                )
+
             if trip.start == trip.end:
                 logger.warning(f"{route.code} trip {trip} takes no time")
 
@@ -1535,11 +1569,16 @@ class Command(BaseCommand):
             )
             existing_trips = [t.id for t in existing_trips]
             Trip.notes.through.objects.filter(trip__in=existing_trips).delete()
+            PositioningLink.objects.filter(trip__in=existing_trips).delete()
             StopTime.objects.filter(trip__in=existing_trips).delete()
         else:
             Trip.objects.bulk_create(trips, batch_size=1000)
 
         Trip.notes.through.objects.bulk_create(trip_notes, batch_size=1000)
+
+        for link in positioning_links:
+            link.trip = link.trip  # set trip_id
+        PositioningLink.objects.bulk_create(positioning_links, batch_size=1000)
 
         for stop_time in stop_times:
             stop_time.trip = stop_time.trip  # set trip_id
@@ -2135,10 +2174,8 @@ class Command(BaseCommand):
         return stops
 
     def do_garages(self, garages):
-        for garage_code in garages:
-            garage = garages[garage_code]
-
-            name = garage.findtext("GarageName", "")
+        for garage_code, element in garages.items():
+            name = element.findtext("GarageName", "")
             if name == f"Garage '{garage_code}'":  # "Garage 'KB'"
                 name = ""
             else:
@@ -2159,11 +2196,17 @@ class Command(BaseCommand):
                 garage_code not in self.garages
                 or self.garages[garage_code].name != name
             ):
+                location = get_point(element.find("Location"))
                 garage = Garage.objects.filter(
                     code=garage_code, name__iexact=name
                 ).first()
                 if garage is None:
-                    garage = Garage.objects.create(code=garage_code, name=name)
+                    garage = Garage.objects.create(
+                        code=garage_code, name=name, location=location
+                    )
+                elif location and not garage.location:
+                    garage.location = location
+                    garage.save(update_fields=["location"])
                 self.garages[garage_code] = garage
 
     def handle_file(self, open_file, filename: str):

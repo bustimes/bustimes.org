@@ -1,0 +1,7 @@
+<tr class="positioning">
+    {% if object.line_names|length > 1 %}<td></td>{% endif %}
+    <td></td>
+    <td></td>
+    <td class="tabular">{{ link.time|default:"" }}</td>
+    <td>{% if link.end %}To{% else %}From{% endif %} {{ link }}</td>
+</tr>
