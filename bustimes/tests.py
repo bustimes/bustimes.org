@@ -103,6 +103,15 @@ class BusTimesTest(TestCase):
             "Tuesdays and Wednesdays (and Saturday 2 January) from Wednesday 5 February 2020",
             calendar.describe_for_timetable(date(2020, 1, 1)),
         )
+        # before start date
+        calendar.bank_holiday_inclusions = [date(2020, 1, 4)]
+        calendar.bank_holiday_exclusions = [date(2020, 1, 1)]
+        self.assertEqual(
+            "Tuesdays and Wednesdays from Wednesday 5 February 2020",
+            calendar.describe_for_timetable(date(2019, 12, 20)),
+        )
+        calendar.bank_holiday_inclusions = [date(2021, 1, 2)]
+        calendar.bank_holiday_exclusions = []
 
         calendar.summary = "Toby Young School of Assholery days"
         self.assertEqual(

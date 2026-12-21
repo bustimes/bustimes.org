@@ -523,7 +523,7 @@ class Calendar(models.Model):
         if inclusions := [
             f"{date:%A %-d %B}"
             for date in self.bank_holiday_inclusions
-            if not getattr(self, f"{date:%a}".lower())
+            if self.contains(date) and not getattr(self, f"{date:%a}".lower())
         ]:
             # would not normally operate on day of the week
             description = f"{description} (and {join_words(inclusions, 'and')})"
@@ -531,7 +531,7 @@ class Calendar(models.Model):
         if exclusions := [
             date
             for date in self.bank_holiday_exclusions
-            if getattr(self, f"{date:%a}".lower())
+            if self.contains(date) and getattr(self, f"{date:%a}".lower())
         ]:
             # would normally operate on day of the week
             exclusions = [
