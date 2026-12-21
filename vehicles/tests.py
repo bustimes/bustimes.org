@@ -6,6 +6,7 @@ import fakeredis
 import time_machine
 from django.contrib.auth.models import Permission
 from django.contrib.gis.geos import Point
+from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from msgspec.json import encode
@@ -14,6 +15,7 @@ from accounts.models import User
 from busstops.models import DataSource, Operator, OperatorGroup, Region, Service
 from bustimes.models import Route, Trip
 
+from .fields import validate_css
 from .models import (
     Livery,
     Vehicle,
@@ -577,6 +579,11 @@ class VehiclesTests(TestCase):
             follow=True,
         )
         self.assertEqual(next(iter(response.context["messages"])).message, "Merged")
+
+    def test_validate_css(self):
+        validate_css("linear-gradient(#f00 50%,#00f 50%)")
+        with self.assertRaisesMessage(ValidationError, "Must not contain \\"):
+            validate_css(r'"\3c /style\3e"')
 
     def test_vehicle_type_admin(self):
         self.client.force_login(self.staff_user)

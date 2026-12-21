@@ -17,6 +17,8 @@ def validate_css(value):
         raise ValidationError("Must not contain { or }")
     if "<" in value:
         raise ValidationError("Must not contain <")
+    if "\\" in value:
+        raise ValidationError("Must not contain \\")
 
 
 class ColourField(CharField):
