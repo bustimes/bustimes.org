@@ -36,12 +36,11 @@ def get_stop_times(journey):
             base_version_id=base_version_id, journey_idx=journey.idx
         )
     }
-    wait_times = {
-        wt.stop_in_pattern_idx: wt.wait_time
-        for wt in JourneyWaitTime.objects.filter(
+    wait_times = dict(
+        JourneyWaitTime.objects.filter(
             base_version_id=base_version_id, journey_idx=journey.idx
-        )
-    }
+        ).values_list("stop_in_pattern_idx", "wait_time")
+    )
 
     stop_times = []
     time = journey.start_time

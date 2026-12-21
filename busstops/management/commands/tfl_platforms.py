@@ -72,13 +72,12 @@ def get_timetable_directions() -> dict:
                     (stop_ids[i - 1] if i else stop_id, stop_ids[i + 1])
                 )
 
-    latlongs = {
-        stop.pk: stop.latlong
-        for stop in StopPoint.objects.filter(
+    latlongs = dict(
+        StopPoint.objects.filter(
             pk__in={s for pairs in departures.values() for pair in pairs for s in pair},
             latlong__isnull=False,
-        ).only("latlong")
-    }
+        ).values_list("pk", "latlong")
+    )
 
     directions = {}
     for stop_id, pairs in departures.items():
