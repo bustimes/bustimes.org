@@ -66,6 +66,7 @@ from busstops.utils import Crumb, get_bounding_box
 from bustimes.models import (
     BANK_HOLIDAY_GROUPS,
     BankHolidayDate,
+    Calendar,
     Garage,
     PositioningLink,
     Route,
@@ -746,11 +747,28 @@ def get_block_predictions(service, date, journeys) -> list:
     is working them from the tracked journeys on other trips in the same block"""
     # journeys not matched to a trip, but maybe they should have been
     tracked_times = {journey.datetime for journey in journeys if not journey.trip_id}
-    routes = Route.objects.filter(service=service).active_on(date)
+    # (lists of ids, not subqueries, which made a slow query plan)
+    route_ids = list(
+        Route.objects.filter(service=service)
+        .active_on(date)
+        .values_list("id", flat=True)
+    )
+    if not route_ids:
+        return []
+    trips = Trip.objects.filter(route__in=route_ids, block__isnull=False)
+    calendar_ids = list(
+        Calendar.objects.active_on(
+            date, set(trips.values_list("calendar", flat=True))
+        ).values_list("id", flat=True)
+    )
+    if not calendar_ids:
+        return []
+
     trips = []
     for trip in (
-        Trip.objects.filter(route__in=routes, block__isnull=False)
-        .active_on(date)
+        Trip.objects.filter(
+            route__in=route_ids, calendar__in=calendar_ids, block__isnull=False
+        )
         .exclude(id__in=[journey.trip_id for journey in journeys if journey.trip_id])
         .annotate(
             destination_name=Coalesce(
