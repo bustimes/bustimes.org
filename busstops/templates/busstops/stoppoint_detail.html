@@ -22,7 +22,20 @@
             <li title="NaPTAN code">{{ stoppoint.naptan_code }}</li>
         {% endif %}
         <li title="ATCO code">{{ stoppoint.atco_code }}</li>
+        {% if user.is_staff %}
+            {% if stoppoint.source.name == "NaPTAN" %}
+                <li><a href="https://naptan.buses.org.uk/#{{ stoppoint.atco_code }}">NaPTAN viewer</a></li>
+                <li><a href="https://www.traveline.info/stops/{{ stoppoint.atco_code }}">Traveline</a></li>
+            {% endif %}
+            {% if stoppoint.admin_area.name == "Norfolk" %}
+                <li><a href="https://www.norfolkbus.info/ldb/stops/{{ stoppoint.atco_code }}">norfolkbus.info</a></li>
+            {% endif %}
+        {% endif %}
     </ul>
+{% endif %}
+
+{% if perms.busstops.change_stoppoint and not stoppoint.active %}
+    <p>Stop is inactive in NaPTAN</p>
 {% endif %}
 
 {% if services %}

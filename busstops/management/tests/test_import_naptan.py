@@ -13,7 +13,7 @@ from ...models import AdminArea, DataSource, Locality, Region, StopArea, StopPoi
 class NaptanTest(TestCase):
     @classmethod
     def setUpTestData(cls):
-        DataSource.objects.create(
+        naptan = DataSource.objects.create(
             name="NaPTAN",
             url="https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=xml",
         )
@@ -39,6 +39,7 @@ class NaptanTest(TestCase):
         Locality.objects.create(id="E0048637", name="Briningham", admin_area_id=91)
         StopPoint.objects.create(atco_code="07605395", active=True)
         StopPoint.objects.create(atco_code="2900flex1", active=False)
+        StopPoint.objects.create(atco_code="2900GONE", active=True, source=naptan)
 
     def test_download(self):
         fixtures_dir = Path(__file__).resolve().parent / "fixtures"
@@ -53,7 +54,7 @@ class NaptanTest(TestCase):
                 self.assertFalse((temp_dir_path / "NaPTAN.xml").exists())
 
                 with (
-                    self.assertNumQueries(27),
+                    self.assertNumQueries(29),
                     self.assertLogs(
                         "busstops.management.commands.naptan_new", "WARNING"
                     ) as cm,
@@ -91,7 +92,7 @@ class NaptanTest(TestCase):
                 source.save()
 
                 with (
-                    self.assertNumQueries(14),
+                    self.assertNumQueries(15),
                     self.assertLogs(
                         "busstops.management.commands.naptan_new", "WARNING"
                     ) as cm,
@@ -109,6 +110,9 @@ class NaptanTest(TestCase):
 
                 source = DataSource.objects.get(name="NaPTAN")
                 self.assertEqual(str(source.datetime), "2022-01-19 12:56:29+00:00")
+
+        # no longer in NaPTAN
+        self.assertFalse(StopPoint.objects.get(atco_code="2900GONE").active)
 
         # inactive stop in Wroxham
         stop = StopPoint.objects.get(atco_code="2900flex1")

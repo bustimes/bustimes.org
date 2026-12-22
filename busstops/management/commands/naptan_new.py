@@ -138,6 +138,7 @@ class Command(BaseCommand):
         atco_code: str = element.findtext("AtcoCode")
 
         stop = get_stop(element, atco_code)
+        self.seen.add(atco_code.upper())
 
         stop.source = self.source
         stop.modified_at = Now()
@@ -265,6 +266,24 @@ class Command(BaseCommand):
         )
         self.stops_to_update = []
 
+    def deactivate_missing_stops(self):
+        missing = [
+            atco_code
+            for atco_code in StopPoint.objects.filter(source=self.source, active=True)
+            .order_by()
+            .values_list("atco_code", flat=True)
+            if atco_code.upper() not in self.seen
+        ]
+        if len(missing) > max(100, len(self.seen) // 20):
+            logger.error(
+                "%s stops missing from %s, not deactivating", len(missing), self.source
+            )
+        elif missing:
+            logger.info("deactivating %s stops: %s", len(missing), missing[:20])
+            StopPoint.objects.filter(atco_code__in=missing).update(
+                active=False, modified_at=Now()
+            )
+
     @staticmethod
     def add_arguments(parser):
         parser.add_argument("source_name", nargs="?", default="NaPTAN")
@@ -318,6 +337,7 @@ class Command(BaseCommand):
             StopArea.objects.filter(active=False).values_list("pk", flat=True)
         )
         atco_code_prefix = None
+        self.seen = set()
 
         self.stop_areas = {}
 
@@ -358,5 +378,6 @@ class Command(BaseCommand):
         iterator.close()
 
         self.update_and_create()
+        self.deactivate_missing_stops()
 
         source.save(update_fields=["datetime"])
