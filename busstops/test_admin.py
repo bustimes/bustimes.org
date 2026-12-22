@@ -166,7 +166,7 @@ class BusStopsAdminTests(TestCase):
         )
         response = self.client.get(url)
 
-        with self.assertNumQueries(8):
+        with self.assertNumQueries(9):
             self.client.post(
                 url,
                 {

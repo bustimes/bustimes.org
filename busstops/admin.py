@@ -674,6 +674,8 @@ class DataSourceAdmin(admin.ModelAdmin):
     def remove_datetimes(self, request, queryset):
         result = queryset.order_by().update(datetime=None, sha1="")
         log_change(request, queryset, ["datetime", "sha1"])
+        # so that unchanged files aren't skipped either
+        Route.objects.filter(source__in=queryset).update(file_hash=None)
         self.message_user(request, result)
 
 
