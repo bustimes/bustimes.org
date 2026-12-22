@@ -2064,7 +2064,6 @@ class Command(BaseCommand):
                     and parts[0] == line.line_name.upper()
                 ):
                     route_defaults["revision_number_context"] = parts[0]
-                    logger.info(f"{filename} looks like TransMach")
 
             if file_hash:
                 route_defaults["file_hash"] = file_hash
