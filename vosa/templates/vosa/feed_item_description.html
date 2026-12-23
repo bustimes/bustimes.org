@@ -1,0 +1,15 @@
+{% if obj.registration_status %}
+    <p>{{ obj.registration_status }}</p>
+{% endif %}
+
+{% if obj.effective_date %}
+    <p>Effective from {{ obj.effective_date|date:"l j F Y" }}</p>
+{% endif %}
+
+{% if obj.end_date %}
+    <p>Until {{ obj.end_date|date:"l j F Y" }}</p>
+{% endif %}
+
+{{ obj.service_type_other_details|linebreaks }}
+
+{{ obj.publication_text|linebreaks }}

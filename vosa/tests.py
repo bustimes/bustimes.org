@@ -39,6 +39,21 @@ class VosaTest(TestCase):
                 registered=True,
                 registration_status="New",
             )
+        # service numbers from import_bods_data_catalogue
+        Registration.objects.create(
+            licence=licence,
+            registration_number="PF0000705/1",
+            registered=True,
+            service_number="301|302",
+        )
+        Registration.objects.create(
+            licence=Licence.objects.create(
+                traffic_area="", licence_number="PF1018256", discs=0, authorised_discs=0
+            ),
+            registration_number="PF1018256/2",
+            registered=True,
+            service_number="46|46A",
+        )
         Licence.objects.create(
             traffic_area="F",
             licence_number="PF0000102",
@@ -99,6 +114,10 @@ Simonds Countrylink""",
             response = self.client.get("/licences/PF1018256/rss")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "SANDERS COACHES LIMITED")
+        self.assertContains(response, "&lt;p&gt;Withdrawn&lt;/p&gt;")
+
+        response = self.client.get("/licences/PF0001449/rss")
+        self.assertContains(response, "Until Friday 1 October 2021")
 
         # licence 404
         with self.assertNumQueries(1):
@@ -118,6 +137,13 @@ Simonds Countrylink""",
         with self.assertNumQueries(1):
             response = self.client.get("/registrations/PH1020951/d")
         self.assertEqual(response.status_code, 404)
+
+        # latest variation's number is one of the catalogue's, so keep them all
+        reg = Registration.objects.get(registration_number="PF1018256/2")
+        self.assertEqual(reg.service_number, "46|46A")
+        # renumbered since
+        reg = Registration.objects.get(registration_number="PF0000705/1")
+        self.assertEqual(reg.service_number, "304")
 
         # reg with csv lines in odd order:
         reg = Registration.objects.get(registration_number="PF0000003/113")

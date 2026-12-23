@@ -107,6 +107,8 @@ class Command(BaseCommand):
                     changed = False
 
                 for a, b in reg_mapping:
+                    if reg.registration_status and a != "service_number":
+                        continue  # import_vosa's data is usually more up to date
                     to_value = row[b]
                     if a != "service_number":
                         to_value = to_value.replace("|", "\n").removesuffix("�").strip()

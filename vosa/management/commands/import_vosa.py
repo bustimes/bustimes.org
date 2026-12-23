@@ -77,6 +77,12 @@ class Command(BaseCommand):
             Q(licence__traffic_area=region) | Q(licence__traffic_area="")
         )
         regs = regs.in_bulk(field_name="registration_number")
+        # from import_bods_data_catalogue
+        multiple_service_numbers = {
+            reg_no: reg.service_number
+            for reg_no, reg in regs.items()
+            if "|" in reg.service_number
+        }
         regs_to_update = set()
         regs_to_create = []
 
@@ -194,7 +200,12 @@ class Command(BaseCommand):
                 registration.traffic_area_office_covered_by_area = line[
                     "TAO Covered BY Area"
                 ]
-                registration.service_number = line["Service Number"]
+                service_number = line["Service Number"]
+                if reg_no in multiple_service_numbers and service_number in (
+                    multiple_service_numbers[reg_no].split("|")
+                ):
+                    service_number = multiple_service_numbers[reg_no]
+                registration.service_number = service_number
 
                 # a registration can have multiple types
                 if registration.service_type_description:

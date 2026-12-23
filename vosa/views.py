@@ -80,7 +80,7 @@ class RegistrationView(UpperCaseSlugMixin, DetailView):
 
 
 class LicenceFeed(Feed):
-    description_template = "rss_description.html"
+    description_template = "vosa/feed_item_description.html"
 
     def get_object(self, request, licence_number):
         return Licence.objects.get(licence_number=licence_number)
@@ -92,10 +92,14 @@ class LicenceFeed(Feed):
         return obj.get_absolute_url()
 
     def items(self, obj):
-        items = Variation.objects.filter(registration__licence=obj).exclude(
-            date_received=None
+        items = (
+            Variation.objects.filter(
+                registration__licence=obj, date_received__isnull=False
+            )
+            .select_related("registration")
+            .order_by("-date_received", "-id")
         )
-        return items.select_related("registration").order_by("-date_received")[:100]
+        return items[:100]
 
     def item_pubdate(self, item):
         date = item.date_received
