@@ -342,6 +342,12 @@ def do_route_links(
             stop_b = stops[b.stop_id]
             point_b = so.Point(stop_b.stop_lon, stop_b.stop_lat)
             end_dist = get_end_dist(trip.geometry, start_dist, point_b)
+            if fresh and end_dist is None:
+                # a loop - we might have picked the end of it instead of the start
+                for start_dist in get_passes(trip.geometry, point_a, prev_dist):
+                    end_dist = get_end_dist(trip.geometry, start_dist, point_b)
+                    if end_dist is not None:
+                        break
 
             seconds = None
             if type(a.departure_time) is str and type(b.arrival_time) is str:

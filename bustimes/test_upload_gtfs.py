@@ -199,3 +199,35 @@ class UploadGTFSTest(TestCase):
             dict(Trip.objects.values_list("ticket_machine_code", "block")),
             {"trip_1": "block_1", "trip_2": "block_1", "trip_3": None},
         )
+
+    def test_upload_with_circular_shape(self):
+        """a loop that starts and ends at the same stop"""
+        self.client.force_login(self.user)
+
+        files = {
+            **SHAPES_FILES,
+            "stop_times.txt": """trip_id,arrival_time,departure_time,stop_id,stop_sequence
+trip_1,10:00:00,10:00:00,A,1
+trip_1,10:10:00,10:10:00,B,2
+trip_1,10:20:00,10:20:00,C,3
+trip_1,10:40:00,10:40:00,A,4
+""",
+            "shapes.txt": """shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+shape_1,53.7901,-2.4101,1
+shape_1,53.78,-2.42,2
+shape_1,53.77,-2.42,3
+shape_1,53.76,-2.40,4
+shape_1,53.75,-2.36,5
+shape_1,53.77,-2.37,6
+shape_1,53.79,-2.41,7
+""",
+        }
+        response = self.client.post(
+            "/upload", {"source_name": "TDTT", "file": make_zip(files)}
+        )
+        self.assertEqual(response.status_code, 302)
+
+        self.assertEqual(
+            sorted(RouteLink.objects.values_list("from_stop_id", "to_stop_id")),
+            [("A", "B"), ("B", "C"), ("C", "A")],
+        )
