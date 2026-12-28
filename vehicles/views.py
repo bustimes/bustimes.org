@@ -791,8 +791,8 @@ def get_block_predictions(service, date, journeys) -> list:
             trip.block,
             trip.operator_id,
             trip.garage_id,
-            trip.route.source_id,
-            trip.route.version_id,
+            trip.route and trip.route.source_id,
+            trip.route and trip.route.version_id,
         )
 
     block_journeys = defaultdict(list)
