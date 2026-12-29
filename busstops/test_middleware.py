@@ -31,6 +31,22 @@ class MiddlewareTest(TestCase):
             "max-age=0, no-cache, no-store, must-revalidate, private",
         )
 
+    def test_ad_sandbox(self):
+        for path in ("/", "/map"):
+            with self.subTest(path=path):
+                csp = self.client.get(path).headers["Content-Security-Policy"]
+                self.assertIn("object-src 'self'", csp)
+                self.assertIn("; sandbox allow-forms ", csp)
+                self.assertIn(" allow-scripts ", csp)
+                self.assertNotIn("allow-downloads", csp)
+
+        # pages without ads, and things that aren't pages
+        for path in ("/contact", "/accounts/login/", "/admin/login/", "/robots.txt"):
+            with self.subTest(path=path):
+                csp = self.client.get(path).headers["Content-Security-Policy"]
+                self.assertIn("object-src 'self'", csp)
+                self.assertNotIn("sandbox", csp)
+
     @modify_settings(
         MIDDLEWARE={
             "append": "busstops.middleware.pin_db_middleware",

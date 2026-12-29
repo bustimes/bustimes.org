@@ -99,6 +99,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
+    "busstops.middleware.ad_sandbox_middleware",
     "django_http_compression.middleware.HttpCompressionMiddleware",
     "busstops.middleware.WhiteNoiseWithFallbackMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -127,6 +128,22 @@ SECURE_CSP = {
     "object-src": [CSP.SELF],
     "base-uri": [CSP.NONE],
 }
+
+# added to the CSP of pages which may have ads (see ad_sandbox_middleware).
+# "allow-downloads" is deliberately missing - ad tech iframes sometimes cause
+# "Do you want to download..." prompts.
+# (this also means that links on these pages can't trigger downloads,
+# unless they open in a new tab)
+AD_SANDBOX = [
+    "allow-forms",
+    "allow-modals",
+    "allow-popups",
+    "allow-popups-to-escape-sandbox",
+    "allow-same-origin",
+    "allow-scripts",
+    "allow-storage-access-by-user-activation",
+    "allow-top-navigation-by-user-activation",
+]
 
 REPORTING_ENDPOINTS = None
 if SENTRY_DSN := os.environ.get("SENTRY_DSN"):

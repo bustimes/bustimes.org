@@ -8,6 +8,8 @@ from django.http import HttpResponse
 from django.utils.cache import add_never_cache_headers
 from whitenoise.middleware import WhiteNoiseMiddleware
 
+from buses.context_processors import can_have_ads
+
 
 class HealthCheckMiddleware:
     # middleware, not a view, to bypass ALLOWED_HOSTS check
@@ -47,6 +49,29 @@ class WhiteNoiseWithFallbackMiddleware(WhiteNoiseMiddleware):
         ):
             add_never_cache_headers(response)
         return response
+
+
+def ad_sandbox_middleware(get_response):
+    """Add a CSP sandbox to pages which may have ads,
+    to stop third-party iframes from triggering downloads.
+
+    Must come after ContentSecurityPolicyMiddleware in settings.MIDDLEWARE
+    """
+
+    csp = {**settings.SECURE_CSP, "sandbox": settings.AD_SANDBOX}
+
+    def middleware(request):
+        response = get_response(request)
+        if (
+            response.headers.get("Content-Type", "").startswith("text/html")
+            and not request.path.startswith(("/admin/", "/api/"))
+            and can_have_ads(request.path)
+            and not hasattr(response, "_csp_config")
+        ):
+            response._csp_config = csp
+        return response
+
+    return middleware
 
 
 def pin_db_middleware(get_response):
