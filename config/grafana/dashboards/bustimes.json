@@ -180,7 +180,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (instance) (granian_blocking_queue{role!=\"stream\"})",
+          "expr": "sum by (instance) (granian_blocking_ops_enqueued{role!=\"stream\"} - granian_blocking_ops_dequeued{role!=\"stream\"})",
           "legendFormat": "{{instance}}",
           "datasource": {
             "type": "prometheus",
@@ -283,6 +283,46 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "Granian backpressure (drops = 503s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance) (rate(granian_backpressure_hits{role!=\"stream\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} hits",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (instance) (rate(granian_backpressure_drops{role!=\"stream\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} drops",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ]
+    },
+    {
       "type": "logs",
       "title": "Server errors (kamal-proxy)",
       "datasource": {
@@ -291,7 +331,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 40,
         "w": 24,
         "h": 10
       },
@@ -320,7 +360,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 50,
         "w": 24,
         "h": 10
       },
@@ -349,7 +389,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 60,
         "w": 24,
         "h": 10
       },
@@ -378,7 +418,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 70,
         "w": 24,
         "h": 10
       },
