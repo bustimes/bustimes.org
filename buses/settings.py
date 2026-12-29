@@ -129,7 +129,8 @@ SECURE_CSP = {
     "base-uri": [CSP.NONE],
 }
 
-# added to the CSP of pages which may have ads (see ad_sandbox_middleware).
+# added to the CSP of pages which may have ads, for superusers only for now
+# (see ad_sandbox_middleware).
 # "allow-downloads" is deliberately missing - ad tech iframes sometimes cause
 # "Do you want to download..." prompts.
 # (this also means that links on these pages can't trigger downloads,

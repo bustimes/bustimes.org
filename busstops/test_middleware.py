@@ -1,7 +1,12 @@
 from http import HTTPStatus
 
-from django.test import TestCase, modify_settings, override_settings
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase, modify_settings, override_settings
 from multidb.pinning import this_thread_is_pinned
+
+from accounts.models import User
+
+from .middleware import ad_sandbox_middleware
 
 
 class MiddlewareTest(TestCase):
@@ -32,6 +37,18 @@ class MiddlewareTest(TestCase):
         )
 
     def test_ad_sandbox(self):
+        user = User.objects.create(username="josh")
+
+        # not logged in, or not a superuser
+        for _ in range(2):
+            csp = self.client.get("/map").headers["Content-Security-Policy"]
+            self.assertIn("object-src 'self'", csp)
+            self.assertNotIn("sandbox", csp)
+            self.client.force_login(user)
+
+        user.is_superuser = True
+        user.save(update_fields=["is_superuser"])
+
         for path in ("/", "/map"):
             with self.subTest(path=path):
                 csp = self.client.get(path).headers["Content-Security-Policy"]
@@ -41,11 +58,23 @@ class MiddlewareTest(TestCase):
                 self.assertNotIn("allow-downloads", csp)
 
         # pages without ads, and things that aren't pages
-        for path in ("/contact", "/accounts/login/", "/admin/login/", "/robots.txt"):
+        for path in ("/contact", "/accounts/register/", "/admin/login/", "/robots.txt"):
             with self.subTest(path=path):
                 csp = self.client.get(path).headers["Content-Security-Policy"]
                 self.assertIn("object-src 'self'", csp)
                 self.assertNotIn("sandbox", csp)
+
+    def test_ad_sandbox_cdn_cache(self):
+        request = RequestFactory().get("/trips/1")
+        request.user = User(is_superuser=True)
+
+        response = ad_sandbox_middleware(lambda _: HttpResponse())(request)
+        self.assertIn("sandbox", response._csp_config)
+
+        response = ad_sandbox_middleware(
+            lambda _: HttpResponse(headers={"CDN-Cache-Control": "public"})
+        )(request)
+        self.assertFalse(hasattr(response, "_csp_config"))
 
     @modify_settings(
         MIDDLEWARE={

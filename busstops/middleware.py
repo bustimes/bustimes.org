@@ -55,6 +55,8 @@ def ad_sandbox_middleware(get_response):
     """Add a CSP sandbox to pages which may have ads,
     to stop third-party iframes from triggering downloads.
 
+    Only for superusers, for now, while we see whether it breaks anything
+
     Must come after ContentSecurityPolicyMiddleware in settings.MIDDLEWARE
     """
 
@@ -67,6 +69,11 @@ def ad_sandbox_middleware(get_response):
             and not request.path.startswith(("/admin/", "/api/"))
             and can_have_ads(request.path)
             and not hasattr(response, "_csp_config")
+            # (there's no request.user if an earlier middleware returned a response)
+            and hasattr(request, "user")
+            and request.user.is_superuser
+            # don't let the CDN serve a superuser's sandboxed page to everyone
+            and "CDN-Cache-Control" not in response.headers
         ):
             response._csp_config = csp
         return response
