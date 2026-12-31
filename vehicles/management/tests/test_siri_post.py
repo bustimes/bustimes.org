@@ -315,7 +315,7 @@ class SiriPostTest(TestCase):
             response = client.get(url.replace("traccar", "siri"))
             self.assertEqual(
                 response.text,
-                "id=NADT:MB183:34:1983&timestamp=1702628655&lat=52.3&lon=-48.3&bearing=123",
+                "id: NADT:MB183:34:1983\ntimestamp: 1702628655\nlat: 52.3\nlon: -48.3\nbearing: 123",
             )
 
             vehicle = Vehicle.objects.get()
@@ -389,6 +389,20 @@ class SiriPostTest(TestCase):
 
         for vehicle in old_vehicles:
             self.assertFalse(vehicle.vehiclejourney_set.exists())
+
+    def test_notification_token(self):
+        with self.assertLogs("vehicles.views", "INFO") as logs:
+            self.client.post(
+                "/traccar/475d1d1f-5708-4ee1-8f51-c63d948bc0b9",
+                {"id": "NABO:A123ABC", "notificationToken": "abc"},
+                headers={"CF-Connecting-IP": "1.2.3.4"},
+            )
+        self.assertEqual(
+            logs.output,
+            [
+                "INFO:vehicles.views:Transport for Wales (1.2.3.4): NABO:A123ABC notificationToken abc"
+            ],
+        )
 
     def test_privacy_zone(self):
         PrivacyZone.objects.create(

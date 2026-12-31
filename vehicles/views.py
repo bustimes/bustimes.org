@@ -7,7 +7,7 @@ import subprocess
 from collections import Counter, defaultdict
 from http import HTTPStatus
 from itertools import groupby, pairwise
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote
 
 import xmltodict
 from django.conf import settings
@@ -1455,9 +1455,14 @@ def siri_get(request, **kwargs):
         "text/xml",
         "application/xml; charset=UTF-8",
     ):
-        content_type = "text/plain"
+        content_type = "text/plain; charset=utf-8"
 
-    return HttpResponse(last_post["body"], content_type=content_type)
+    body = last_post["body"]
+    if not body.startswith(("<", "{")):
+        # Traccar - make the query string readable
+        body = "\n".join(f"{key}: {value}" for key, value in parse_qsl(body)) or body
+
+    return HttpResponse(body, content_type=content_type)
 
 
 def get_ip(request):
@@ -1619,6 +1624,14 @@ def traccar(request, uuid):
     else:
         params = request.GET or request.POST
         if "timestamp" not in params:
+            # sent when the app starts - identifies an installation of the app
+            logger.info(
+                "%s (%s): %s notificationToken %s",
+                subscription,
+                get_ip(request),
+                params.get("id"),
+                params.get("notificationToken"),
+            )
             cache_last_post(request, subscription)
             return HttpResponse()
         device_id = params.get("id") or params["deviceid"]
