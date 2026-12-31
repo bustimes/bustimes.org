@@ -40,8 +40,12 @@
     "wouter": "^3.1.0",
     "wouter-preact": "^3.13.0"
   },
+  "overrides": {
+    "@lezer/lr": "1.4.13"
+  },
   "alias": {
     "react-map-gl/maplibre": "@vis.gl/react-maplibre",
+    "@vis.gl/react-fiber/context": "@vis.gl/react-fiber/dist/context.js",
     "@sentry/core/browser": "@sentry/core/build/esm/browser.js",
     "@sentry/conventions/attributes": "@sentry/conventions/dist/attributes.mjs",
     "react": "./frontend/js/preact-compat.ts",
