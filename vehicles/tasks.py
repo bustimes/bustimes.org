@@ -1,4 +1,5 @@
 import functools
+import logging
 import zipfile
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -28,6 +29,8 @@ from .models import (
 from .time_aware_polyline import decode_time_aware_polyline
 from .utils import append_status, archive_avl_data, redis_client
 
+logger = logging.getLogger(__name__)
+
 
 @functools.cache
 def get_bod_avl_command(source: DataSource):
@@ -40,18 +43,47 @@ def get_bod_avl_command(source: DataSource):
 SIRI_CHANNEL = "bod_avl.siri"
 
 
-def queue_siri_post(uuid, data: dict):
+def queue_siri_post(uuid, data: dict, ip: str | None = None):
     """for the import_bod_avl --siri worker, or else huey"""
     if channel_layer := get_channel_layer("bod_avl"):
         async_to_sync(channel_layer.send)(
-            SIRI_CHANNEL, {"uuid": str(uuid), "data": data}
+            SIRI_CHANNEL, {"uuid": str(uuid), "data": data, "ip": ip}
         )
     else:
-        handle_siri_post(uuid, data)
+        handle_siri_post(uuid, data, ip)
+
+
+def limit_operators(command, items: list, operators: list[str], log_prefix: str):
+    """for a token limited to certain operators: ignore items for other operators,
+    and leave other operators' vehicles alone (a new one will be created instead)"""
+    allowed = Q(operator__in=operators) | Q(operator=None)
+    command.vehicles = command.vehicles.filter(allowed)
+
+    allowed_items = []
+    for item in items:
+        identity = command.get_vehicle_identity(item)
+        operator_ref = item["MonitoredVehicleJourney"].get("OperatorRef")
+        if operator_ref and operator_ref not in operators:
+            logger.warning("%s: %s not allowed", log_prefix, identity)
+            continue
+        allowed_items.append(item)
+
+        # previously matched to another operator's vehicle
+        deleted, _ = (
+            VehicleCode.objects.filter(
+                code=identity, scheme=command.vehicle_code_scheme
+            )
+            .exclude(vehicle__in=Vehicle.objects.filter(allowed))
+            .delete()
+        )
+        if deleted:
+            command.vehicle_cache.pop(identity, None)
+
+    return allowed_items
 
 
 @db_task()
-def handle_siri_post(uuid, data: dict):
+def handle_siri_post(uuid, data: dict, ip: str | None = None):
     now = timezone.now()
 
     data = data["Siri"]
@@ -71,6 +103,12 @@ def handle_siri_post(uuid, data: dict):
 
         items = data["VehicleMonitoringDelivery"]["VehicleActivity"]
 
+        operators = subscription.operators.split()
+        log_prefix = f"{subscription} ({ip})"
+        command.vehicles = import_bod_avl.Command.vehicles
+        if operators:
+            items = limit_operators(command, items, operators, log_prefix)
+
         timestamp = datetime.fromisoformat(data["ResponseTimestamp"])
         command.source.datetime = timestamp
 
@@ -84,6 +122,11 @@ def handle_siri_post(uuid, data: dict):
 
         command.handle_items(changed_items, changed_item_identities)
         command.handle_items(changed_journey_items, changed_journey_identities)
+
+        if operators:
+            for identity in changed_journey_identities:
+                _, journey_id = command.journeys_ids_ids.get(identity, (None, None))
+                logger.info("%s: %s journey %s", log_prefix, identity, journey_id)
 
         archive_avl_data(
             command.source,

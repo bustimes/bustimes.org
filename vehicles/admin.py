@@ -2,6 +2,7 @@ import contextlib
 
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
+from django.contrib.gis.admin import GISModelAdmin
 from django.db import IntegrityError
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Collate
@@ -591,6 +592,11 @@ class SiriSubscriptionAdmin(admin.ModelAdmin):
 
     def status(self, obj):
         return get_statuses(obj.get_status_key())
+
+
+@admin.register(models.PrivacyZone)
+class PrivacyZoneAdmin(GISModelAdmin):
+    pass
 
 
 admin.site.register(models.VehicleFeature)

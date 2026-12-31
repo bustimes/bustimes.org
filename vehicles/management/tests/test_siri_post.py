@@ -7,13 +7,20 @@ import fakeredis
 import time_machine
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from vcr import use_cassette
 
-from busstops.models import DataSource
+from busstops.models import DataSource, Operator
 
-from ...models import SiriSubscription, Vehicle
+from ...models import (
+    PrivacyZone,
+    SiriSubscription,
+    Vehicle,
+    VehicleCode,
+    VehicleJourney,
+)
 from ...tasks import SIRI_CHANNEL, handle_siri_post
 from ...views import queue_device_location
 
@@ -28,7 +35,7 @@ class SiriPostTest(TestCase):
         receive = async_to_sync(get_channel_layer("bod_avl").receive)
         for _ in range(count):
             message = receive(SIRI_CHANNEL)
-            handle_siri_post.call_local(message["uuid"], message["data"])
+            handle_siri_post.call_local(message["uuid"], message["data"], message["ip"])
 
     @classmethod
     def setUpTestData(cls):
@@ -38,6 +45,7 @@ class SiriPostTest(TestCase):
             source=source,
             uuid="475d1d1f-5708-4ee1-8f51-c63d948bc0b9",
             producer_url="https://bustimes.org/",
+            operators="",
         )
 
     def test_subscribe(self):
@@ -316,6 +324,147 @@ class SiriPostTest(TestCase):
 
         self.assertEqual(str(vehicle), "MB183")
 
+    @time_machine.travel("2023-12-15T08:24:05Z")
+    def test_limited_operators(self):
+        redis_client = fakeredis.FakeStrictRedis(version=7)
+
+        Operator.objects.create(noc="NABO", name="Preserved")
+        Operator.objects.create(noc="SCOX", name="Stagecoach")
+        old_vehicles = [
+            Vehicle.objects.create(code=code, operator_id="SCOX")
+            for code in ("YN51XMU", "YN51XMV", "YN51XMW")
+        ]
+        # previously matched to the old operator's vehicle
+        VehicleCode.objects.create(
+            code="NABO:YN51XMV", scheme="BODS", vehicle=old_vehicles[1]
+        )
+        source = DataSource.objects.create(name="bustimes.org")
+        subscription = SiriSubscription.objects.create(name="Beluga", source=source)
+        self.assertEqual(subscription.operators, "NABO")
+
+        def post(device_id):
+            response = self.client.post(
+                f"/traccar/{subscription.uuid}",
+                {"id": device_id, "timestamp": "1702628645", "lat": 52, "lon": -1},
+                headers={"CF-Connecting-IP": "1.2.3.4"},
+            )
+            self.assertEqual(200, response.status_code)
+            with self.assertLogs("vehicles.tasks", "INFO") as logs:
+                self.handle_siri_posts(1)
+            return logs.output
+
+        with mock.patch(
+            "vehicles.management.import_live_vehicles.redis_client", redis_client
+        ):
+            self.assertEqual(
+                post("SCOX:10945:7"),
+                ["WARNING:vehicles.tasks:Beluga (1.2.3.4): SCOX:10945 not allowed"],
+            )
+            self.assertFalse(VehicleJourney.objects.exists())
+
+            for device_id, identity, operator_id in (
+                ("NABO:A123ABC:7", "NABO:A123ABC", "NABO"),
+                # other operator's vehicle, by reg
+                ("NABO:YN51XMU:7", "NABO:YN51XMU", "NABO"),
+                ("NABO:YN51XMV:7", "NABO:YN51XMV", "NABO"),
+                ("YN51XMW", ":YN51XMW", None),
+            ):
+                with self.subTest(device_id):
+                    logs = post(device_id)
+                    vehicle = VehicleCode.objects.get(code=identity).vehicle
+                    self.assertNotIn(vehicle, old_vehicles)
+                    self.assertEqual(vehicle.operator_id, operator_id)
+                    self.assertEqual(
+                        vehicle.latest_journey_data["MonitoredVehicleJourney"][
+                            "DataSource"
+                        ],
+                        "Beluga",
+                    )
+                    self.assertEqual(
+                        logs,
+                        [
+                            f"INFO:vehicles.tasks:Beluga (1.2.3.4): {identity} journey {vehicle.latest_journey_id}"
+                        ],
+                    )
+
+        for vehicle in old_vehicles:
+            self.assertFalse(vehicle.vehiclejourney_set.exists())
+
+    def test_privacy_zone(self):
+        PrivacyZone.objects.create(
+            name="Home", geometry="POLYGON((-2 51, -1 51, -1 52, -2 52, -2 51))"
+        )
+        uuid = "475d1d1f-5708-4ee1-8f51-c63d948bc0b9"
+
+        def overland(*coordinates):
+            return self.client.post(
+                f"/overland/{uuid}",
+                {
+                    "locations": [
+                        {
+                            "geometry": {"type": "Point", "coordinates": lon_lat},
+                            "properties": {
+                                "timestamp": "2023-12-15T08:24:05Z",
+                                "device_id": "NABO:A123ABC",
+                            },
+                        }
+                        for lon_lat in coordinates
+                    ]
+                },
+                content_type="application/json",
+            )
+
+        def traccar_form(lon, lat):
+            return self.client.post(
+                f"/traccar/{uuid}",
+                {"id": "NABO:A123ABC", "timestamp": "1", "lat": lat, "lon": lon},
+            )
+
+        def traccar_json(lon, lat):
+            return self.client.post(
+                f"/traccar/{uuid}",
+                {
+                    "device_id": "NABO:A123ABC",
+                    "location": {
+                        "timestamp": "2023-12-15T08:24:05Z",
+                        "coords": {"latitude": lat, "longitude": lon},
+                    },
+                },
+                content_type="application/json",
+            )
+
+        inside = (-1.5, 51.5)
+        outside = (-3.5, 51.5)
+
+        for post, args, queued, cached in (
+            (overland, [inside], False, False),
+            (overland, [outside, inside], False, False),
+            # last location is ok, but the body has one that isn't
+            (overland, [inside, outside], True, False),
+            (overland, [outside], True, True),
+            (overland, [], False, True),
+            (traccar_form, inside, False, False),
+            (traccar_form, outside, True, True),
+            (traccar_json, inside, False, False),
+            (traccar_json, outside, True, True),
+        ):
+            with (
+                self.subTest(post=post.__name__, args=args),
+                mock.patch("vehicles.views.queue_siri_post") as queue_siri_post,
+                mock.patch("vehicles.views.cache_last_post") as cache_last_post,
+            ):
+                self.assertEqual(200, post(*args).status_code)
+                self.assertEqual(queue_siri_post.called, queued)
+                self.assertEqual(cache_last_post.called, cached)
+
+    def test_privacy_zone_admin(self):
+        user = get_user_model().objects.create_superuser(
+            username="josh", email="", password=""
+        )
+        self.client.force_login(user)
+        response = self.client.get("/admin/vehicles/privacyzone/add/")
+        self.assertContains(response, "geometry")
+
     def test_queue_device_location(self):
         for device_id, expected in (
             ("YN51XMU", ("", "YN51XMU", "", "", None)),
@@ -330,7 +479,9 @@ class SiriPostTest(TestCase):
                 self.subTest(device_id),
                 mock.patch("vehicles.views.queue_siri_post") as queue_siri_post,
             ):
-                queue_device_location("uuid", "2023-12-15T08:24:05Z", device_id, 0, 0)
+                queue_device_location(
+                    SiriSubscription(id=5), "2023-12-15T08:24:05Z", device_id, 0, 0
+                )
                 mvj = queue_siri_post.call_args[0][1]["Siri"]["ServiceDelivery"][
                     "VehicleMonitoringDelivery"
                 ]["VehicleActivity"][0]["MonitoredVehicleJourney"]

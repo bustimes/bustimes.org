@@ -330,7 +330,7 @@ class Command(ImportLiveVehiclesCommand):
             message = await channel_layer.receive(SIRI_CHANNEL)
             await reconnect_if_broken()
             try:
-                await handle(message["uuid"], message["data"])
+                await handle(message["uuid"], message["data"], message.get("ip"))
             except Exception:
                 logger.exception("error handling SIRI post")
 

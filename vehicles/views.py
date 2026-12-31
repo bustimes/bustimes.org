@@ -13,7 +13,7 @@ import xmltodict
 from django.conf import settings
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.models import Permission
-from django.contrib.gis.geos import GEOSException
+from django.contrib.gis.geos import GEOSException, MultiPoint, Point
 from django.core.cache import cache
 from django.core.exceptions import BadRequest, PermissionDenied
 from django.core.paginator import Paginator
@@ -86,6 +86,7 @@ from . import filters, forms
 from .management.commands import import_bod_avl
 from .models import (
     Livery,
+    PrivacyZone,
     SiriSubscription,
     Vehicle,
     VehicleJourney,
@@ -1459,6 +1460,10 @@ def siri_get(request, **kwargs):
     return HttpResponse(last_post["body"], content_type=content_type)
 
 
+def get_ip(request):
+    return request.headers.get("CF-Connecting-IP")
+
+
 @csrf_exempt
 def siri_post(request, uuid):
     if request.method == "GET":
@@ -1470,7 +1475,7 @@ def siri_post(request, uuid):
     body = request.body.decode()
     data = xmltodict.parse(body, force_list=["VehicleActivity"])
 
-    queue_siri_post(uuid, data)
+    queue_siri_post(uuid, data, get_ip(request))
 
     cache.set(last_post_key, {"headers": request.headers, "body": body}, None)
 
@@ -1494,7 +1499,9 @@ def siri_post(request, uuid):
     )
 
 
-def queue_device_location(uuid, when, device_id, lon, lat, bearing=None):
+def queue_device_location(
+    subscription, when, device_id, lon, lat, bearing=None, ip=None
+):
     # device_id is "operator:vehicle:line_name:journey_ref:destination",
     # trailing parts optional, or just "vehicle"
     parts = device_id.split(":", 4)
@@ -1506,6 +1513,7 @@ def queue_device_location(uuid, when, device_id, lon, lat, bearing=None):
     activity = {
         "RecordedAtTime": when,
         "MonitoredVehicleJourney": {
+            "DataSource": subscription.name,
             "OperatorRef": operator,
             "VehicleRef": vehicle,
             "PublishedLineName": line_name,
@@ -1522,7 +1530,7 @@ def queue_device_location(uuid, when, device_id, lon, lat, bearing=None):
         activity["MonitoredVehicleJourney"]["DestinationName"] = destination
 
     queue_siri_post(
-        uuid,
+        subscription.uuid,
         {
             "Siri": {
                 "ServiceDelivery": {
@@ -1533,7 +1541,14 @@ def queue_device_location(uuid, when, device_id, lon, lat, bearing=None):
                 }
             }
         },
+        ip,
     )
+
+
+def in_privacy_zone(*coordinates):
+    """whether any of some (lon, lat) pairs are in a privacy zone"""
+    points = MultiPoint([Point(lon, lat) for lon, lat in coordinates], srid=4326)
+    return PrivacyZone.objects.filter(geometry__intersects=points).exists()
 
 
 def cache_last_post(request, subscription):
@@ -1561,15 +1576,23 @@ def overland(request, uuid=None):
 
     for item in data["locations"][-1:]:
         lon, lat = item["geometry"]["coordinates"]
+        if in_privacy_zone((lon, lat)):
+            logger.info("%s: in privacy zone", subscription)
+            continue
         queue_device_location(
-            uuid,
+            subscription,
             item["properties"]["timestamp"],
             item["properties"]["device_id"],
             lon,
             lat,
+            ip=get_ip(request),
         )
 
-    cache_last_post(request, subscription)
+    # the body has every location in the batch, not just the last
+    if not in_privacy_zone(
+        *(item["geometry"]["coordinates"][:2] for item in data["locations"])
+    ):
+        cache_last_post(request, subscription)
 
     # https://github.com/aaronpk/Overland-iOS#api
     return JsonResponse({"result": "ok"})
@@ -1583,7 +1606,7 @@ def traccar(request, uuid):
 
     subscription = get_object_or_404(SiriSubscription, uuid=uuid)
 
-    cache_last_post(request, subscription)
+    request.body  # noqa: B018 - can't be read (by cache_last_post) after request.POST
 
     if request.content_type == "application/json":
         data = decode(request.body)
@@ -1596,6 +1619,7 @@ def traccar(request, uuid):
     else:
         params = request.GET or request.POST
         if "timestamp" not in params:
+            cache_last_post(request, subscription)
             return HttpResponse()
         device_id = params.get("id") or params["deviceid"]
         when = params["timestamp"]
@@ -1610,6 +1634,14 @@ def traccar(request, uuid):
         if bearing is not None:
             bearing = float(bearing)
 
-    queue_device_location(uuid, when, device_id, lon, lat, bearing)
+    if in_privacy_zone((lon, lat)):
+        logger.info("%s: in privacy zone", subscription)
+        return HttpResponse()
+
+    cache_last_post(request, subscription)
+
+    queue_device_location(
+        subscription, when, device_id, lon, lat, bearing, ip=get_ip(request)
+    )
 
     return HttpResponse()

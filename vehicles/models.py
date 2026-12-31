@@ -986,6 +986,13 @@ class SiriSubscription(models.Model):
     username = models.CharField(null=True, blank=True, max_length=64)
     password = models.CharField(null=True, blank=True, max_length=64)
     requestor_ref = models.CharField(null=True, blank=True, max_length=64)
+    operators = models.CharField(
+        max_length=255,
+        blank=True,
+        default="NABO",
+        help_text="Operator codes this token can post vehicles for, separated by spaces. "
+        "Leave blank for no limit (e.g. a real SIRI feed)",
+    )
 
     def __str__(self):
         return self.name
@@ -995,3 +1002,15 @@ class SiriSubscription(models.Model):
 
     def get_absolute_url(self):
         return reverse("siri_get", args=(self.id,))
+
+
+class PrivacyZone(models.Model):
+    """Overland/Traccar locations in here are ignored"""
+
+    name = models.CharField(max_length=64)
+    geometry = models.PolygonField(
+        help_text="Make it bigger than necessary, and not centred on the place to hide"
+    )
+
+    def __str__(self):
+        return self.name
