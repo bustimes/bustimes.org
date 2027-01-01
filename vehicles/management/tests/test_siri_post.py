@@ -378,7 +378,7 @@ class SiriPostTest(TestCase):
                         vehicle.latest_journey_data["MonitoredVehicleJourney"][
                             "DataSource"
                         ],
-                        "Beluga",
+                        subscription.id,
                     )
                     self.assertEqual(
                         logs,

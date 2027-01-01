@@ -1518,7 +1518,7 @@ def queue_device_location(
     activity = {
         "RecordedAtTime": when,
         "MonitoredVehicleJourney": {
-            "DataSource": subscription.name,
+            "DataSource": subscription.id,
             "OperatorRef": operator,
             "VehicleRef": vehicle,
             "PublishedLineName": line_name,
