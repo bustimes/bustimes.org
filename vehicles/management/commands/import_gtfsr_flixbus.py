@@ -7,13 +7,10 @@ from asgiref.sync import async_to_sync
 from channels.exceptions import ChannelFull
 from channels.layers import get_channel_layer
 from django.contrib.gis.geos import Point
-from django.core.cache import cache
-from django.utils.dateparse import parse_duration
-from google.protobuf import json_format
 from msgspec.json import decode, encode
 
 from busstops.models import DataSource
-from bustimes.models import Trip
+from bustimes.models import Calendar, Trip
 
 from ... import rtpi
 from ...models import Livery, VehicleJourney
@@ -33,11 +30,11 @@ class Command(GTFSRCommand):
         self.tzinfo = ZoneInfo("Europe/London")
         self.source, _ = DataSource.objects.get_or_create(name=self.source_name)
         self.source.datetime = None
-        self.url = "https://flix-gtfs-rt.fly.dev/rt.pb"
+        self.url = "https://global.api.flixbus.com/gis/v1/gtfs-rt/flavour/generic/region/eu/agency/bus_train/vehicle-position"
         self.livery = Livery.objects.filter(name="FlixBus").first()
-        self.interval = None  # observed gap between feed timestamps
         self.source_timestamp = None
         self.trips = {}
+        self.active_calendars = {}
         self.journeys = {}
         return self
 
@@ -54,36 +51,50 @@ class Command(GTFSRCommand):
                 *self.trip_select_related
             )
         }
+        self.active_calendars = {}
         self.source_timestamp = source.datetime
 
-    def get_items(self):
-        previous_timestamp = self.source.datetime
+    def get_start_date(self, trip, when):
+        """The feed has no start dates, so find the date the trip runs
+        which best fits the time of the vehicle's position
+        """
+        today = when.astimezone(self.tzinfo).date()
+        best_date = None
+        best_gap = timedelta(hours=12)
+        for days in (0, -1, -2, 1):
+            date = today + timedelta(days=days)
+            if date not in self.active_calendars:
+                self.active_calendars[date] = set(
+                    Calendar.objects.filter(source=self.source)
+                    .active_on(date)
+                    .values_list("id", flat=True)
+                )
+            if trip.calendar_id not in self.active_calendars[date]:
+                continue
+            gap = max(
+                trip.start_datetime(date, self.tzinfo) - when,
+                when - trip.end_datetime(date, self.tzinfo),
+                timedelta(),
+            )
+            if gap < best_gap:
+                best_date = date
+                best_gap = gap
+        return best_date
 
+    def get_items(self):
         feed = self.get_feed()
         if feed is None:  # not modified
             return
 
         self.get_trips()
 
-        new_timestamp = self.source.datetime
-
-        if previous_timestamp and new_timestamp > previous_timestamp:
-            self.interval = (new_timestamp - previous_timestamp).total_seconds()
-
-        self.trip_updates = {}
         positions = []
         for item in feed.entity:
-            if item.HasField("vehicle"):
-                trip = item.vehicle.trip
-            else:
-                trip = item.trip_update.trip
-            if trip.trip_id.startswith("UK") or trip.trip_id in self.trips:
-                if item.HasField("vehicle"):
-                    positions.append(item)
-                else:
-                    self.trip_updates[(trip.trip_id, trip.start_date)] = (
-                        item.trip_update
-                    )
+            if (trip := self.trips.get(item.vehicle.trip.trip_id)) and (
+                start_date := self.get_start_date(trip, self.get_datetime(item))
+            ):
+                item.vehicle.trip.start_date = f"{start_date:%Y%m%d}"
+                positions.append(item)
 
         current = {self.get_vehicle_identity(item) for item in positions}
         # remove old journeys from cache
@@ -92,17 +103,6 @@ class Command(GTFSRCommand):
         }
 
         yield from positions
-
-        cache.set(
-            "flixbus_trip_updates",
-            {
-                trip_id: json_format.MessageToDict(trip_update)
-                for (trip_id, _), trip_update in self.trip_updates.items()
-            },
-            300,
-        )
-
-        cache.set("flixbus_feed", json_format.MessageToDict(feed))
 
     def update(self):
         now = datetime.now(UTC)
@@ -139,18 +139,13 @@ class Command(GTFSRCommand):
             ),
         )
 
-        if not self.interval:
-            return self.wait
-
-        wait = self.interval + self.offset - age.total_seconds()
-        return min(max(wait, 10), self.wait)
+        return self.wait
 
     @staticmethod
     def get_vehicle_identity(item):
         return (
             item.vehicle.trip.trip_id,
             item.vehicle.trip.start_date,
-            item.vehicle.trip.start_time,
         )
 
     def refresh_journey_vehicles(self):
@@ -167,7 +162,7 @@ class Command(GTFSRCommand):
                 journey.vehicle_id = vehicle_id
                 import_live_vehicles.redis_client.delete(f"vehicle{-journey.id}")
 
-    def get_journey(self, trip_code, start_date, start_time):
+    def get_journey(self, trip_code, start_date):
         date = datetime.strptime(start_date, "%Y%m%d").date()
 
         if journey := (
@@ -179,31 +174,19 @@ class Command(GTFSRCommand):
         ):
             return journey
 
+        trip = self.trips[trip_code]
+
         journey = VehicleJourney(
             source=self.source,
             vehicle=None,
             code=trip_code,
             date=date,
+            datetime=trip.start_datetime(date, self.tzinfo),
             route_name=trip_code.split("-", 1)[0].removeprefix("UK"),
+            trip_id=trip.id,
+            service=trip.route.service,
+            destination=str(trip.destination.locality or trip.destination),
         )
-
-        # (the noon minus 12 hours trick copes with daylight saving time)
-        noon = datetime.strptime(f"{start_date} 12:00:00", "%Y%m%d %H:%M:%S").replace(
-            tzinfo=self.tzinfo
-        )
-
-        if trip := self.trips.get(trip_code):
-            journey.trip_id = trip.id
-            journey.datetime = noon - timedelta(hours=12) + trip.start
-            journey.service = trip.route.service
-            journey.destination = str(trip.destination.locality or trip.destination)
-        else:
-            journey.datetime = noon - timedelta(hours=12) + parse_duration(start_time)
-
-        if journey.datetime - self.source.datetime > timedelta(hours=12):
-            # `start_date` is today but the trip's operational day is yesterday
-            journey.datetime -= timedelta(days=1)
-            journey.date -= timedelta(days=1)
 
         if journey.service:
             if not journey.service.tracking:
@@ -211,13 +194,9 @@ class Command(GTFSRCommand):
                 journey.service.save(update_fields=["tracking"])
 
             # existing journey with a vehicle id (Scotland)
-            if trip and (
-                existing_journey := (
-                    journey.service.vehiclejourney_set.filter(
-                        trip=trip, date=journey.date, datetime=journey.datetime
-                    ).first()
-                )
-            ):
+            if existing_journey := journey.service.vehiclejourney_set.filter(
+                trip=trip, date=journey.date, datetime=journey.datetime
+            ).first():
                 existing_journey.service = journey.service
                 return existing_journey
 
@@ -263,7 +242,7 @@ class Command(GTFSRCommand):
         redis_json = location.get_redis_json(tz=self.tzinfo)
         if self.livery and not journey.vehicle_id:
             redis_json["vehicle"] = {
-                "name": item.vehicle.vehicle.license_plate or "FlixBus",
+                "name": "FlixBus",
                 "livery": self.livery.id,
                 "colour": self.livery.colour,
             }
