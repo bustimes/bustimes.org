@@ -270,12 +270,9 @@ class TimetableDepartures(Departures):
                     F("departure") + day_shift * 86400, output_field=IntegerField()
                 ),
                 cancelled=Exists(
-                    Call.objects.filter(
-                        journey__date=date,
-                        journey__situation__current=True,
+                    Call.objects.not_stopping(date).filter(
                         journey__trip=OuterRef("trip"),
                         stop_time=OuterRef("id"),
-                        condition="notStopping",
                     )
                 ),
             )

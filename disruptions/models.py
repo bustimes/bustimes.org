@@ -3,11 +3,13 @@ from itertools import pairwise
 
 from django.contrib.postgres.fields import DateTimeRangeField
 from django.db import models
+from django.db.models import Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import camel_case_to_spaces
 
 from busstops.templatetags.date_range import date_range
+from vehicles.models import VehicleJourney
 
 
 def from_now():
@@ -288,6 +290,28 @@ class AffectedJourney(models.Model):
         return f"{self.origin_departure_time} {self.condition}"
 
 
+class CallQuerySet(models.QuerySet):
+    def not_stopping(self, date):
+        """Calls that won't be made on the given date.
+
+        A wholly cancelled journey is ignored if it's been tracked
+        (Ticketer "cancels" late journeys, and BODS is slow to say otherwise),
+        but journeys with only some stops cancelled (diversions) are not
+        """
+        tracked = VehicleJourney.objects.filter(
+            trip=OuterRef("journey__trip"), date=date
+        )
+        other_calls = Call.objects.filter(journey=OuterRef("journey")).exclude(
+            condition="notStopping"
+        )
+        return self.filter(
+            ~Q(journey__condition="cancelled") | ~Exists(tracked) | Exists(other_calls),
+            journey__date=date,
+            journey__situation__current=True,
+            condition="notStopping",
+        )
+
+
 class Call(models.Model):
     journey = models.ForeignKey(AffectedJourney, models.DB_CASCADE)
     stop_time = models.ForeignKey("bustimes.StopTime", models.DB_CASCADE)
@@ -295,3 +319,5 @@ class Call(models.Model):
     departure_time = models.DateTimeField(null=True, blank=True)
     condition = models.CharField()
     order = models.PositiveSmallIntegerField()
+
+    objects = CallQuerySet.as_manager()

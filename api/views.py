@@ -176,12 +176,9 @@ class TripViewSet(viewsets.ReadOnlyModelViewSet):
     @staticmethod
     def set_call_conditions(stops, date):
         cancelled = set(
-            Call.objects.filter(
-                stop_time__in=[stop.id for stop in stops if stop.id],
-                journey__date=date,
-                journey__situation__current=True,
-                condition="notStopping",
-            ).values_list("stop_time", flat=True)
+            Call.objects.not_stopping(date)
+            .filter(stop_time__in=[stop.id for stop in stops if stop.id])
+            .values_list("stop_time", flat=True)
         )
         for stop in stops:
             if stop.id in cancelled:

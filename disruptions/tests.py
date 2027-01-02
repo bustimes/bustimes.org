@@ -1,8 +1,11 @@
+import datetime
+
 from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 from django.test import TestCase
 
 from busstops.models import DataSource, Operator, Region, Service, StopPoint
 from bustimes.models import Route, StopTime, Trip
+from departures.sources import TimetableDepartures
 from vehicles.models import Vehicle, VehicleJourney
 
 from .models import AffectedJourney, Call, Consequence, Situation, ValidityPeriod
@@ -274,3 +277,72 @@ class CancelledStopTest(TestCase):
         affected_journey.save()
         response = self.client.get(f"/api/vehiclejourneys/{journey.id}/details.json")
         self.assertNotIn("call_condition", response.json()["trip"]["times"][0])
+
+    def test_tracked_journey_not_cancelled(self):
+        source = DataSource.objects.create(name="BODS cancellations")
+        service = Service.objects.create(line_name="86A", current=True)
+        stops = StopPoint.objects.bulk_create(
+            StopPoint(atco_code=f"2800S4808{i}", common_name=f"Stop {i}", active=True)
+            for i in range(3)
+        )
+        route = Route.objects.create(service=service, source=source, line_name="86A")
+        trip = Trip.objects.create(route=route, start="10:08:00", end="10:58:00")
+        stop_times = StopTime.objects.bulk_create(
+            StopTime(trip=trip, stop=stop, departure=time, sequence=i)
+            for i, (stop, time) in enumerate(
+                zip(stops, ("10:08:00", "10:30:00", "10:58:00"))
+            )
+        )
+        date = datetime.date(2026, 12, 27)
+        situation = Situation.objects.create(source=source)
+        affected_journey = AffectedJourney.objects.create(
+            situation=situation, trip=trip, date=date, condition="cancelled"
+        )
+        calls = Call.objects.bulk_create(
+            Call(
+                journey=affected_journey,
+                stop_time=stop_time,
+                condition="notStopping",
+                order=i,
+            )
+            for i, stop_time in enumerate(stop_times)
+        )
+
+        def is_cancelled():
+            """according to the stop departures"""
+            departures = TimetableDepartures(
+                stops[0], [service], datetime.datetime(2026, 12, 27, 10), [route]
+            )
+            time = datetime.timedelta(hours=10, minutes=20)
+            return departures.get_times(date, time, [trip.id]).get().cancelled
+
+        self.assertTrue(is_cancelled())
+
+        journey = VehicleJourney.objects.create(
+            trip=trip,
+            service=service,
+            datetime="2026-12-26T10:08:00Z",
+            date="2026-12-26",
+            vehicle=Vehicle.objects.create(code="4822"),
+            source=source,
+        )
+        # tracked on a different day
+        self.assertTrue(is_cancelled())
+
+        journey.date = date
+        journey.save()
+        self.assertFalse(is_cancelled())
+
+        url = f"/api/vehiclejourneys/{journey.id}/details.json"
+        for time in self.client.get(url).json()["trip"]["times"]:
+            self.assertNotIn("call_condition", time)
+
+        # only some stops cancelled, e.g. a diversion
+        calls[1].condition = "stop"
+        calls[1].save()
+        self.assertTrue(is_cancelled())
+        times = self.client.get(url).json()["trip"]["times"]
+        self.assertEqual(
+            [time.get("call_condition") for time in times],
+            ["notStopping", None, "notStopping"],
+        )
