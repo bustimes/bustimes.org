@@ -397,9 +397,14 @@ def get_trip(
         yesterday_routes = get_service_routes(journey.service, date - timedelta(days=1))
     else:
         yesterday_routes = []
+    if not departure_time and timezone.localtime(datetime).hour >= 22:
+        # might be waiting to start after 24:00
+        latest_start = timedelta(days=1, hours=2)
+    else:
+        latest_start = timedelta(days=1)
     if routes or yesterday_routes:
         trips = Trip.objects.filter(
-            Q(route__in=routes, start__lt=timedelta(days=1))
+            Q(route__in=routes, start__lt=latest_start)
             | Q(route__in=yesterday_routes, start__gte=timedelta(days=1))
         )
     else:

@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import contextmanager
@@ -6,7 +7,7 @@ from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import time_machine
 from django.contrib.gis.geos import Point
@@ -2074,6 +2075,83 @@ class ImportTransXChangeTest(TestCase):
 
         # has a revision_number_context cos Ticketer, and the operator exists
         self.assertEqual(route.revision_number_context, "10LU")
+
+    @time_machine.travel("2024-01-01")
+    def test_missing_departure_day_shift(self):
+        filename = "CBBH_10LU_CBBHPF00022806110_20240108_-_f7c2d694-e847-449a-b1c1-34f9a76c3a4d.xml"
+        xml = (FIXTURES_DIR / filename).read_text()
+        first, last = (
+            "05:43:00",
+            max(re.findall(r"<DepartureTime>(.+?)</DepartureTime>", xml)),
+        )
+        # the last trip of the day is after midnight, the first is a real early one
+        xml = xml.replace(f">{last}<", ">00:10:00<").replace(f">{first}<", ">04:43:00<")
+        with TemporaryDirectory() as directory:
+            (Path(directory) / filename).write_text(xml)
+            with patch(f"{__name__}.FIXTURES_DIR", Path(directory)):
+                self.handle_files("FECS.zip", [filename])
+
+        trips = Trip.objects.order_by("start")
+        self.assertEqual(trips.first().start, timedelta(hours=4, minutes=43))
+        self.assertEqual(trips.last().start, timedelta(hours=24, minutes=10))
+
+        observation = DataQualityObservation.objects.get()
+        self.assertEqual(observation.file_name, filename)
+        self.assertEqual(observation.category, "missing DepartureDayShift")
+        self.assertRegex(observation.comment, r"^\d+ at 00:10")
+
+    def test_add_missing_day_shifts(self):
+        weekdays = range(5)
+        sunday = [6]
+
+        def get_shifted(*early_journeys):
+            journeys = [
+                Mock(
+                    ticket_machine_journey_code=code,
+                    departure_time=timedelta(hours=hours),
+                    operating_profile=Mock(
+                        regular_days=[Mock(day=day) for day in days]
+                    ),
+                )
+                for hours, code, days in (
+                    *early_journeys,
+                    (8, "3010", weekdays),
+                    (15, "3100", weekdays),
+                    (22, "3192", weekdays),
+                    (9, "7002", sunday),
+                    (22, "7010", sunday),
+                )
+            ]
+            for journey in journeys:
+                journey.journey_pattern.direction = "outbound"
+            return [
+                journey.ticket_machine_journey_code
+                for journey in import_transxchange.add_missing_day_shifts(journeys)
+            ]
+
+        self.assertEqual(
+            get_shifted((4.25, "3200", weekdays), (4.75, "3002", weekdays)), []
+        )
+        self.assertEqual(
+            get_shifted(
+                (0, "3194", weekdays),
+                (4.25, "3200", weekdays),
+                (4.75, "3002", weekdays),
+            ),
+            ["3194", "3200"],
+        )
+
+        # an early Sunday trip's code is higher than the weekday ones
+        self.assertEqual(get_shifted((3.8, "7001", sunday)), [])
+        self.assertEqual(get_shifted((0, "7011", sunday)), ["7011"])
+        # a late weekday trip doesn't affect an early Sunday one
+        self.assertEqual(
+            get_shifted((0, "3194", weekdays), (4.25, "7020", sunday)), ["3194"]
+        )
+        # some days in common
+        self.assertEqual(get_shifted((0, "3194", [4])), ["3194"])
+        # nothing to compare with
+        self.assertEqual(get_shifted((0, "3194", [5])), [])
 
     @time_machine.travel("2024-01-01")
     def test_multiple_wait_times(self):

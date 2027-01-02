@@ -50,6 +50,7 @@ from vehicles.models import (
 )
 from vosa.models import Registration
 
+from ...formatting import format_timedelta
 from ...models import (
     BankHoliday,
     Calendar,
@@ -484,6 +485,38 @@ def merge_layover(a, b):
         a.arrival = a.departure
     a.departure = b.departure
     a.pick_up = b.pick_up
+
+
+def add_missing_day_shifts(journeys) -> list:
+    """Ticketer omits DepartureDayShift, so a trip after midnight at the end of the day
+    looks like one at the start - but its journey code is usually higher
+    than most of the daytime ones in the same direction"""
+
+    daytime_codes = defaultdict(list)
+    early_journeys = []
+    for journey in journeys:
+        code = journey.ticket_machine_journey_code
+        if not (code and code.isdigit() and journey.journey_pattern):
+            continue
+        if journey.departure_time < datetime.timedelta(hours=5):
+            early_journeys.append(journey)
+        elif journey.departure_time >= datetime.timedelta(hours=7):
+            daytime_codes[journey.journey_pattern.direction].append(int(code))
+
+    shifted = []
+    for journey in early_journeys:
+        code = int(journey.ticket_machine_journey_code)
+        codes = daytime_codes[journey.journey_pattern.direction]
+        if sum(c < code for c in codes) * 2 > len(codes):
+            shifted.append(journey)
+
+    # a lone one after 04:00 is more likely an early trip with an odd code
+    if all(j.departure_time >= datetime.timedelta(hours=4) for j in shifted):
+        return []
+
+    for journey in shifted:
+        journey.departure_time += datetime.timedelta(days=1)
+    return shifted
 
 
 def get_times(journey, departure_time_is_departure: bool):
@@ -2233,6 +2266,20 @@ class Command(BaseCommand):
         stops = self.do_stops(transxchange.stops)
 
         self.do_garages(transxchange.garages)
+
+        if any(
+            operator.get("id") == "tkt_oid" for operator in transxchange.operators
+        ) and (shifted := add_missing_day_shifts(transxchange.journeys)):
+            DataQualityObservation.objects.create(
+                task=self.task,
+                file_name=filename,
+                category="missing DepartureDayShift",
+                comment=", ".join(
+                    f"{journey.ticket_machine_journey_code} at "
+                    f"{format_timedelta(journey.departure_time)}"
+                    for journey in shifted
+                ),
+            )
 
         for txc_service in transxchange.services.values():
             self.handle_service(filename, transxchange, txc_service, stops, file_hash)

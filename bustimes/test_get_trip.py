@@ -136,3 +136,21 @@ class GetTripTest(TestCase):
         )
         self.assertEqual(journey.get_trip(approximate_datetime=True), trip)
         self.assertEqual(str(journey.date), "2026-11-20")
+
+    def test_before_midnight(self):
+        """A trip starting at 24:00, and a bus that's first seen at 23:53"""
+        source = DataSource.objects.get()
+        service = Service.objects.create(line_name="16A")
+        route = Route.objects.create(
+            line_name="16A", code="16A", service=service, source=source
+        )
+        trip = Trip.objects.create(
+            route=route, ticket_machine_code="265", start="24:00:00", end="24:37:00"
+        )
+        for time in (
+            datetime(2026, 12, 24, 23, 53, tzinfo=UTC),
+            datetime(2026, 12, 25, 0, 3, tzinfo=UTC),
+        ):
+            journey = VehicleJourney(service=service, code="265", datetime=time)
+            self.assertEqual(journey.get_trip(), trip)
+            self.assertEqual(str(journey.date), "2026-12-24")
